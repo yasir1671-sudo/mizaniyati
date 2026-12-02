@@ -1,5 +1,5 @@
 // عامل الخدمة: بيخلّي التطبيق يشتغل بدون نت. غيّر CACHE مع كل إصدار جديد.
-const CACHE = 'mizaniyati-2.3.0';
+const CACHE = 'mizaniyati-2.4.0';
 const FONT_CACHE = 'mizaniyati-fonts';
 const SHELL = [
   './',
@@ -35,6 +35,12 @@ const SHELL = [
   './js/smart.js',
   './js/catleft.js',
   './js/receipt.js',
+  './js/fund.js',
+  './js/monthplan.js',
+  './js/monthstart.js',
+  './js/salary.js',
+  './js/cover.js',
+  './js/views/fund.js',
   './js/views/activity.js',
   './js/views/bills.js',
   './js/views/calendar.js',
