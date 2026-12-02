@@ -340,6 +340,80 @@ export function swipeable(el, onDismiss) {
   return el;
 }
 
+/* ---------- خانة مبلغ صغيرة بالدولار ($ 50) ---------- */
+export function amountBox({ value = '', label, onInput, placeholder = '0', autofocus = false }) {
+  const input = h('input', {
+    type: 'text', inputmode: 'decimal', value: value === '' || value == null ? '' : String(value), placeholder,
+    'aria-label': label, 'data-autofocus': autofocus || null,
+    oninput: (e) => onInput?.(e.target.value),
+    onfocus: (e) => e.target.select(),
+  });
+  return { input, el: h('label', { class: 'amt-box' }, h('span', null, '$'), input) };
+}
+
+/*
+ * ترتيب بالسحب والإفلات: بتمسك من المقبض (⋮⋮) وبتسحب لفوق أو تحت.
+ * onDrop بياخد ترتيب الـ ids الجديد.
+ */
+export function sortable(list, { handle = '.drag-h', item = '[data-id]', onDrop }) {
+  let drag = null;
+  list.addEventListener('pointerdown', (e) => {
+    const hEl = e.target.closest(handle);
+    if (!hEl || !list.contains(hEl)) return;
+    const el = hEl.closest(item);
+    if (!el || el.parentElement !== list) return;
+    e.preventDefault();
+    const items = [...list.children].filter((x) => x.matches(item));
+    const rects = items.map((x) => x.getBoundingClientRect());
+    const idx = items.indexOf(el);
+    drag = { el, items, rects, idx, to: idx, y0: e.clientY, id: e.pointerId, hgt: rects[idx].height };
+    el.classList.add('dragging');
+    list.classList.add('sorting');
+    try { hEl.setPointerCapture(e.pointerId); } catch { /* */ }
+    haptic('select');
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const first = drag.rects[0].top - drag.rects[drag.idx].top;
+    const last = drag.rects[drag.rects.length - 1].bottom - drag.rects[drag.idx].bottom;
+    const dy = Math.max(first, Math.min(last, e.clientY - drag.y0));
+    drag.el.style.transform = `translateY(${dy}px)`;
+    const r0 = drag.rects[drag.idx];
+    const center = r0.top + r0.height / 2 + dy;
+    let to = drag.idx;
+    drag.rects.forEach((r, i) => {
+      const mid = r.top + r.height / 2;
+      if (i < drag.idx && center < mid) to = Math.min(to, i);
+      if (i > drag.idx && center > mid) to = Math.max(to, i);
+    });
+    if (to !== drag.to) { drag.to = to; haptic('tap'); }
+    drag.items.forEach((x, i) => {
+      if (x === drag.el) return;
+      let shift = 0;
+      if (drag.idx < to && i > drag.idx && i <= to) shift = -drag.hgt;
+      else if (drag.idx > to && i >= to && i < drag.idx) shift = drag.hgt;
+      x.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { el, items, idx, to } = drag;
+    drag = null;
+    for (const x of items) x.style.transform = '';
+    el.classList.remove('dragging');
+    list.classList.remove('sorting');
+    if (to === idx) return;
+    const ids = items.map((x) => x.dataset.id);
+    const [moved] = ids.splice(idx, 1);
+    ids.splice(to, 0, moved);
+    haptic('success');
+    onDrop(ids);
+  };
+  list.addEventListener('pointerup', end);
+  list.addEventListener('pointercancel', end);
+  return list;
+}
+
 // اختيار أيقونة ولون (للفئات والأغراض والأهداف)
 export function iconPicker(choices, value, onPick, tint) {
   const grid = h('div', { class: 'icon-grid', role: 'group', 'aria-label': 'الأيقونة' },

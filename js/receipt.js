@@ -19,17 +19,37 @@ function versionOf(name) {
   const m = name.match(/gemini-(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) : 0;
 }
-export async function pickModel(key) {
+// «تلقائي» = الأقوى المتاح بمفتاحك، أو واحد بتختاره. ونماذج مش للنص والصور العادية (صوت، رسم، تضمين…) منتركها
+const SKIP = /embedding|tts|image|imagen|veo|live|audio|aqa|learnlm|gemma|robotics|computer-use|native|thinking-exp/i;
+// قوة النموذج: الإصدار أول، بعدين النوع (Pro أقوى من Flash، وFlash أقوى من Lite)
+function strength(m) {
+  const n = m.name.toLowerCase();
+  const txt = `${n} ${m.displayName || ''} ${m.description || ''}`.toLowerCase();
+  let tier = 25;
+  if (/-pro\b|\bpro\b|ultra|most (capable|intelligent|powerful|advanced)/.test(txt)) tier = 30;
+  if (/flash/.test(n)) tier = 20;
+  if (/lite|nano/.test(n)) tier = 10;
+  const unstable = /preview|exp/.test(n) ? 3 : 0;
+  return versionOf(n) * 10 + tier - unstable;
+}
+export async function listModels(key) {
   const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
   if (!r.ok) throw await apiError(r);
   const j = await r.json();
-  const names = (j.models || [])
+  const list = (j.models || [])
     .filter((m) => (m.supportedGenerationMethods || m.supportedActions || []).includes('generateContent') || !(m.supportedGenerationMethods || m.supportedActions))
-    .map((m) => String(m.name || '').replace(/^models\//, ''))
-    .filter((n) => /^gemini-[\d.]+-flash(-lite)?$/.test(n));
-  // Flash أول (أدق)، بعدين Flash-Lite، والأحدث أول
-  names.sort((a, b) => (/lite/.test(a) - /lite/.test(b)) || versionOf(b) - versionOf(a));
-  return names[0] || FALLBACK_MODELS[0];
+    .map((m) => ({ name: String(m.name || '').replace(/^models\//, ''), displayName: m.displayName || '', description: m.description || '' }))
+    .filter((m) => /^gemini-/.test(m.name) && !SKIP.test(m.name) && !/-\d{3}$/.test(m.name));
+  list.sort((a, b) => strength(b) - strength(a) || a.name.localeCompare(b.name));
+  return list;
+}
+export async function pickModel(key) {
+  const list = await listModels(key);
+  return list[0]?.name || FALLBACK_MODELS[0];
+}
+// اسم مقروء: gemini-4-neon ← Gemini 4 Neon
+export function modelLabel(name) {
+  return String(name || '').replace(/^gemini-/, 'Gemini-').split('-').map((w) => (/^\d/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 }
 
 async function apiError(r) {
@@ -50,6 +70,7 @@ export function errorText(e) {
   if (s >= 500) return 'جوجل مشغولة هلّق. جرّب بعد شوي.';
   if (e?.name === 'AbortError') return 'انلغت القراءة.';
   if (e?.kind === 'unreadable') return 'ما قدرت اقرأ الفاتورة. صوّرها أقرب وبضو منيح.';
+  if (e?.kind === 'model-gone') return 'النموذج اللي اخترته ما عاد موجود. اختار غيره من الإعدادات ← جيميناي.';
   return 'ما زبطت القراءة. جرّب مرة تانية.';
 }
 
@@ -123,8 +144,11 @@ function buildSchema(state) {
 
 export async function readReceipt(images, { signal } = {}) {
   const st = store.state;
-  const key = st.settings.ai?.key;
-  let model = st.settings.ai?.model || FALLBACK_MODELS[0];
+  const ai = st.settings.ai || {};
+  const key = ai.key;
+  const auto = !ai.choice || ai.choice === 'auto';
+  let model = auto ? ai.model || FALLBACK_MODELS[0] : ai.choice;
+  const first = model;
   const body = {
     contents: [{ parts: [...images.map((b64) => ({ inlineData: { mimeType: 'image/jpeg', data: b64 } })), { text: buildPrompt(st) }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: buildSchema(st) },
@@ -135,20 +159,31 @@ export async function readReceipt(images, { signal } = {}) {
     body: JSON.stringify(body),
   });
   let r = await call();
-  // النموذج انشال أو تغيّر اسمه: منختار من جديد
-  if (r.status === 404) {
-    model = await pickModel(key);
-    store.update((s) => { s.settings.ai = { ...s.settings.ai, model }; }, { silent: true });
-    r = await call();
-  }
   if (r.status >= 500) { await new Promise((res) => setTimeout(res, 1500)); r = await call(); }
-  if (!r.ok) throw await apiError(r);
+  // «تلقائي»: إذا الأقوى رفض (انشال، ما إله صلاحية، أو خلص حده المجاني) منجرّب اللي بعده
+  const firstStatus = r.status;
+  if (auto && [404, 403, 429, 400].includes(r.status) && !(r.status === 400 && (await r.clone().text()).match(/api key|API_KEY/i))) {
+    let names = [];
+    try { names = (await listModels(key)).map((m) => m.name); } catch { names = FALLBACK_MODELS; }
+    for (const n of names.filter((x) => x !== first).slice(0, 4)) {
+      model = n;
+      r = await call();
+      if (r.ok || ![404, 403, 429, 400].includes(r.status)) break;
+    }
+  }
+  if (!r.ok) {
+    const e = await apiError(r);
+    if (!auto && r.status === 404) e.kind = 'model-gone';
+    throw e;
+  }
+  // الأقوى انشال (404): منحفظ البديل. خلص حده لهلّق (429) أو ما إله صلاحية: منرجع نجرّبه المرة الجاية
+  if (auto && model !== ai.model && (firstStatus === 404 || !ai.model)) store.update((s) => { s.settings.ai = { ...s.settings.ai, model }; }, { silent: true });
   const j = await r.json();
   const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
   let data;
   try { data = JSON.parse(text); } catch { const e = new Error('bad json'); e.kind = 'unreadable'; throw e; }
   if (!data || data.readable === false || !Array.isArray(data.items) || !data.items.length) { const e = new Error('unreadable'); e.kind = 'unreadable'; throw e; }
-  return { ...data, model };
+  return { ...data, model, switched: auto && model !== first ? first : null };
 }
 
 // من رد جيميناي لعمليات بشاشة المراجعة (وتعلّمك بيغلب اقتراحه)
@@ -216,6 +251,7 @@ export function openReceiptScan() {
         haptic('success');
         close();
         setTimeout(() => openReview(items, { receipt }), 320);
+        if (data.switched) setTimeout(() => toast(`${modelLabel(data.switched)} ما زبط هلّق، فقريناها بـ ${modelLabel(data.model)}`), 900);
       } catch (e) {
         clearInterval(tick);
         busy = false;
@@ -260,12 +296,37 @@ export function openReceiptScan() {
 export function openAiSetup({ then = null } = {}) {
   const cur = store.state.settings.ai || {};
   let value = '';
-  openSheet('قراءة الفواتير بجيميناي', (body, close) => {
+  let models = null;
+  openSheet('جيميناي', (body, close) => {
     let status = null;
     let saving = false;
+    async function loadModels() {
+      try { models = await listModels(cur.key); } catch { models = []; }
+      if (document.contains(body)) render();
+    }
+    if (cur.key) loadModels();
+    // النموذج: «تلقائي» بيختار الأقوى اللي بيشتغل بمفتاحك، وإذا رفض بيرجع للي بعده
+    function modelPicker() {
+      const choice = store.state.settings.ai?.choice || 'auto';
+      if (models == null) return h('p', { class: 'hint' }, 'عم جيب النماذج اللي بتشتغل بمفتاحك…');
+      const pickOne = (v) => {
+        haptic('select');
+        store.update((s) => { s.settings.ai = { ...s.settings.ai, choice: v, ...(v !== 'auto' ? { model: v } : {}) }; }, { silent: true });
+        render();
+        toast(v === 'auto' ? 'صار تلقائي: الأقوى المتاح' : `صار ${modelLabel(v)}`);
+      };
+      const opts = [{ value: 'auto', label: 'تلقائي: الأقوى المتاح', sub: models[0] ? `هلّق: ${modelLabel(models[0].name)}` : 'بيختار لحاله', tag: 'مقترح' },
+        ...models.slice(0, 8).map((m, i) => ({ value: m.name, label: modelLabel(m.name), sub: i === 0 ? 'الأقوى بمفتاحك' : /lite/.test(m.name) ? 'الأسرع، دقته أقل' : /flash/.test(m.name) ? 'سريع' : '' }))];
+      return h('div', { class: 'rows sheet-rows pick-list' }, opts.map((o) => h('button', {
+        class: 'row', type: 'button', 'aria-pressed': String(o.value === choice), onclick: () => pickOne(o.value),
+      }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, o.label, o.tag ? h('span', { class: 'tag mint' }, o.tag) : null), o.sub ? h('span', { class: 'row-sub' }, o.sub) : null),
+      o.value === choice ? h('span', { class: 'pick-check' }, icon('check', 20, { stroke: 2.2 })) : null)));
+    }
     function render() {
       status = h('p', { class: 'form-error', role: 'alert' });
       fill(body, [
+        cur.key ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'النموذج (للفواتير، وبعدين للصوت)'), modelPicker(),
+          h('span', { class: 'field-hint' }, 'إذا الأقوى رفض (مثلاً خلص حده المجاني)، بيرجع لحاله للي بعده وبيقلك.')) : null,
         h('p', { class: 'hint' }, 'مشان التطبيق يقرأ الفواتير بدو «مفتاح» من جوجل. المفتاح مجاني، بتعمله مرة وحدة بحسابك:'),
         h('ol', { class: 'steps' },
           h('li', null, 'افتح صفحة المفاتيح بـ Google AI Studio (الزر تحت) وسجّل بحساب جوجل.'),
@@ -288,10 +349,10 @@ export function openAiSetup({ then = null } = {}) {
       render();
       try {
         const model = await pickModel(key);
-        store.update((s) => { s.settings.ai = { ...s.settings.ai, key, model }; });
+        store.update((s) => { s.settings.ai = { ...s.settings.ai, key, model, choice: s.settings.ai?.choice || 'auto' }; });
         haptic('success');
         close();
-        toast(`اشتغل! رح نقرأ الفواتير بـ ${model}`);
+        toast(`اشتغل! رح نقرأ الفواتير بـ ${modelLabel(model)}`);
         if (then) setTimeout(then, 350);
       } catch (e) {
         saving = false;
@@ -300,7 +361,7 @@ export function openAiSetup({ then = null } = {}) {
       }
     }
     function remove() {
-      store.update((s) => { s.settings.ai = { key: '', model: '' }; });
+      store.update((s) => { s.settings.ai = { key: '', model: '', choice: 'auto' }; });
       close();
       toast('انشال المفتاح');
     }

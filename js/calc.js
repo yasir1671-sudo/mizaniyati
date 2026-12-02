@@ -2,6 +2,7 @@
 import { toUSD } from './money.js';
 import { daysInMonth, parseISO } from './dates.js';
 import { incomeStatus, recurringStatus } from './income.js';
+import { fundHeld, monthSaved } from './fund.js';
 
 export function sortTx(list) {
   return [...list].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0)));
@@ -218,10 +219,8 @@ export function savingsFor(state, key) {
   return o != null ? Number(o) || 0 : Number(state.settings.savingsTarget) || 0;
 }
 
-// منحسب على الكاش إذا المستخدم شغّلها، أو تلقائياً إذا عنده أرصدة أو دخل مسجّل
+// منحسب على المصاري الفعلية تلقائياً إذا عنده أرصدة أو دخل مسجّل (ما عاد في زر)
 export function isCashAware(state) {
-  if (state.settings.cashAware === true) return true;
-  if (state.settings.cashAware === false) return false;
   return state.accounts.some((a) => Number(a.opening)) || state.transactions.some((t) => t.type === 'income' || t.type === 'debt');
 }
 
@@ -241,6 +240,9 @@ export function cashMonth(state, today) {
     if (!Number.isFinite(u)) { if (v) missing.add(a.currency); continue; }
     if (a.savings) savingsHeld += u; else spendable += u;
   }
+  // مصاري صندوق الادخار بالمحافظ العادية: محجوزة، ما بتنصرف
+  const fund = fundHeld(state);
+  spendable -= fund;
   const inc = incomeStatus(state, key);
   const linked = linkedDebtIds(state);
   let debtIn = 0;
@@ -278,11 +280,12 @@ export function cashMonth(state, today) {
     const u = toUSD(state, Number(t.toAmount) || 0, to?.currency);
     if (Number.isFinite(u)) saved += u;
   }
+  saved += monthSaved(state, key);
   const savingsLeft = Math.max(0, savingsFor(state, key) - saved);
   const coming = inc.comingUSD + debtIn;
   const pool = spendable + coming - bills - commits - debtOut - savingsLeft;
   return {
-    key, spendable, savingsHeld, coming, incomeComing: inc.comingUSD, debtIn, bills, commits, debtOut,
+    key, spendable, savingsHeld, fund, coming, incomeComing: inc.comingUSD, debtIn, bills, commits, debtOut,
     savingsLeft, saved, pool, settled: inc.settled, missing: [...missing],
     billItems: B.items, reserved, debtsDue, income: inc,
   };

@@ -114,7 +114,16 @@ export function monthBudgetBanner(st) {
   const today = todayISO();
   const key = today.slice(0, 7);
   const next = monthLabel(addMonths(key, 1), { year: false });
-  if (monthOverride(st, key)) {
+  const o = monthOverride(st, key);
+  if (o && o._kind === 'cover') {
+    const names = (o._cats || []).map((id) => st.categories.find((c) => c.id === id)?.name).filter(Boolean);
+    return h('div', { class: 'banner col gold-banner' },
+      h('div', { class: 'banner-row' }, h('span', { class: 'banner-ic' }, icon('sparkle', 22)),
+        h('p', null, `هالشهر ${names.length ? `«${names.join('» و«')}»` : 'في فئة'} إلها ميزانية خاصة. أول ${next} بترجع الأصلية لحالها.`)),
+      h('div', { class: 'banner-actions' },
+        h('button', { class: 'btn secondary small', type: 'button', onclick: () => revertMonthBudget() }, 'رجّع الأصلية')));
+  }
+  if (o) {
     return h('div', { class: 'banner col gold-banner' },
       h('div', { class: 'banner-row' }, h('span', { class: 'banner-ic' }, icon('sparkle', 22)),
         h('p', null, `ميزانية استثنائية لباقي ${monthLabel(key, { year: false })}، على المصاري اللي معك. أول ${next} بترجع الأصلية لحالها.`)),

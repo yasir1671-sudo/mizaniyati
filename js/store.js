@@ -1,8 +1,8 @@
 // حفظ البيانات على الجهاز (localStorage) وإدارة الحالة
 import { iconKey, TINT_KEYS } from './icons.js';
 
-export const APP_VERSION = '2.3.0';
-export const DATA_VERSION = 5;
+export const APP_VERSION = '2.4.0';
+export const DATA_VERSION = 6;
 const KEY = 'mizaniyati:data';
 
 export function uid(prefix = 'id') {
@@ -59,8 +59,14 @@ export function defaultState() {
       // learned: كلمات تعلّمها التطبيق من تسجيلاتك (شوكولاتة ← سناكات). catSortUsage: لوحة الإضافة حسب الاستعمال
       learned: {}, catSortUsage: true,
       // قراءة الفواتير بجيميناي: المفتاح بيضل على هالجهاز بس (ما بيدخل بالنسخة الاحتياطية)
-      ai: { key: '', model: '' },
+      // choice: 'auto' = الأقوى المتاح بالمفتاح، أو اسم نموذج. model: آخر نموذج اشتغل
+      ai: { key: '', model: '', choice: 'auto' },
+      // openings: رصيد بداية كل شهر (الباقي من الشهر الماضي اللي خلّيته للصرف)
+      // rollover: شو صار بالباقي ببداية كل شهر (مشان التراجع والتعديل)
+      openings: {}, rollover: {},
     },
+    // صندوق الادخار: سجل كل اللي دخل وطلع. mode: 'single' صندوق واحد مقسوم لأهداف، 'separate' كل هدف لحاله
+    fund: { log: [], mode: 'single' },
     rates: {
       TRY: { rate: null, mode: 'auto', at: null },
       SYP: { rate: null, mode: 'manual', at: null },
@@ -157,6 +163,12 @@ export function migrate(d) {
   }
   if (!out.settings.learned || typeof out.settings.learned !== 'object') out.settings.learned = {};
   out.settings.ai = { ...base.settings.ai, ...(out.settings.ai || {}) };
+  if (!out.settings.ai.choice) out.settings.ai.choice = 'auto';
+  // من الإصدار 6: صندوق الادخار ورصيد بداية الشهر. «احسب على المصاري اللي معي» صار تلقائي
+  for (const k of ['openings', 'rollover']) if (!out.settings[k] || typeof out.settings[k] !== 'object') out.settings[k] = {};
+  const f = d.fund && typeof d.fund === 'object' ? d.fund : {};
+  out.fund = { log: Array.isArray(f.log) ? f.log : [], mode: f.mode === 'separate' ? 'separate' : 'single' };
+  delete out.settings.cashAware;
   out.version = DATA_VERSION;
   return out;
 }

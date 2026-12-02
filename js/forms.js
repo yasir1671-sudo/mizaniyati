@@ -1,5 +1,5 @@
 // نماذج الإضافة والتعديل: العمليات، المحافظ، مصادر الدخل، الفئات، أسعار الصرف
-import { h, icon, fill, openSheet, confirmSheet, toast, field, segmented, iconPicker, haptic, selectButton, dateButton, dayButton } from './ui.js';
+import { h, icon, fill, openSheet, confirmSheet, toast, field, segmented, iconPicker, haptic, selectButton, dateButton, dayButton, sortable } from './ui.js';
 import { badge, CATEGORY_ICON_CHOICES, ITEM_ICON_CHOICES, GOAL_ICON_CHOICES, TINT_KEYS, tintHex } from './icons.js';
 import { store, uid, PROTECTED_CATEGORIES } from './store.js';
 import { CURRENCIES, CODES, rateOf, toUSD, fromUSD, fmt, numText, parseAmount, roundTo } from './money.js';
@@ -562,19 +562,27 @@ export function openReorderSheet(type = 'expense') {
     function render(focusId = null) {
       const s = store.state;
       const cats = s.categories.filter((c) => c.type === cur);
+      // بتمسك من ⋮⋮ وبتسحب لفوق أو لتحت. والسهم الصغير بيطلّعها للأول
       const listEl = h('div', { class: 'rows sheet-rows reorder-list' }, cats.map((c, i) => h('div', { class: `row${c.id === focusId ? ' moved' : ''}`, 'data-id': c.id },
-        h('span', { class: 'reorder-n' }, String(i + 1)),
+        h('span', { class: 'drag-h', role: 'button', 'aria-label': `اسحب لترتيب ${c.name}` }, icon('grip', 18)),
         badge(c.icon, c.tint, 34),
         h('span', { class: 'row-main' },
           h('span', { class: 'row-title' }, c.name),
           c.type === 'expense' ? h('span', { class: 'row-sub' }, c.budget ? `ميزانية ${fmt(c.budget)}` : 'بلا ميزانية') : null),
-        h('span', { class: 'reorder-btns' },
-          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': `${c.name} للأول`, disabled: i === 0, onclick: () => move(c.id, 'top') }, icon('toTop', 18)),
-          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': `${c.name} لفوق`, disabled: i === 0, onclick: () => move(c.id, 'up') }, icon('chevU', 18)),
-          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': `${c.name} لتحت`, disabled: i === cats.length - 1, onclick: () => move(c.id, 'down') }, icon('chevD', 18))))));
+        i > 0 ? h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': `${c.name} للأول`, onclick: () => move(c.id, 'top') }, icon('toTop', 18)) : null)));
+      sortable(listEl, {
+        onDrop: (ids) => {
+          store.update((x) => {
+            const idxs = x.categories.map((c, k) => [c, k]).filter(([c]) => c.type === cur).map(([, k]) => k);
+            const list = ids.map((id) => x.categories.find((c) => c.id === id)).filter(Boolean);
+            idxs.forEach((gi, k) => { if (list[k]) x.categories[gi] = list[k]; });
+          }, { silent: true });
+          render();
+        },
+      });
       fill(body, [
         segmented([{ value: 'expense', label: 'المصاريف' }, { value: 'income', label: 'الدخل' }], cur, (v) => { cur = v; render(); }, 'النوع'),
-        h('p', { class: 'hint' }, 'حط اللي بتستعمله أكتر وإله ميزانية فوق، واللي ما بتستعمله تحت. هالترتيب بيطلع بالميزانية والإعدادات.'),
+        h('p', { class: 'hint' }, 'امسك من ⋮⋮ واسحب الفئة لمكانها. حط اللي بتستعمله أكتر فوق. هالترتيب بيطلع بالميزانية والإعدادات.'),
         listEl,
       ]);
       if (focusId) requestAnimationFrame(() => listEl.querySelector(`[data-id="${focusId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));

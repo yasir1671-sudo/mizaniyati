@@ -6,6 +6,7 @@ import { fmt } from './money.js';
 import { daysInMonth, parseISO, daysText, monthLabel, countText } from './dates.js';
 import { budgetFor, monthOverride, monthStats, dailyAllowance } from './calc.js';
 import { flexSpent } from './month.js';
+import { monthGlance } from './monthplan.js';
 import { bar } from './components.js';
 
 export function categoryLeft(state, today) {
@@ -54,19 +55,19 @@ export function openCategoryLeft(open) {
     const today = new Date();
     const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const L = categoryLeft(st, todayISO);
-    const a = dailyAllowance(st, todayISO);
+    const G = monthGlance(st, L.key, todayISO);
     const daily = L.rows.filter((x) => !x.fixed && (x.budget > 0 || x.spent > 0));
     const fixed = L.rows.filter((x) => x.fixed && (x.budget > 0 || x.spent > 0));
     const hidden = L.rows.filter((x) => !(x.budget > 0 || x.spent > 0)).length;
     const sumLeft = daily.reduce((s, x) => s + Math.max(0, x.left), 0);
     const go = (path) => { close(); setTimeout(() => open?.(path), 300); };
     fill(body, [
-      h('p', { class: 'hint' }, `«باقي لك اليوم» هو اللي فيك تصرفه اليوم من كل الفئات اليومية سوا. هون كل فئة لحالها: قدّيش باقيلها لآخر ${monthLabel(L.key, { year: false })}، ويعني قدّيش باليوم.`),
+      h('p', { class: 'hint' }, `كل فئة لحالها: قدّيش باقيلها لآخر ${monthLabel(L.key, { year: false })}، ويعني قدّيش باليوم.`),
       h('div', { class: 'ba-grid' },
-        h('div', { class: 'ba-tile' }, h('small', null, 'باقي لك اليوم'), h('b', { class: a.left < 0 ? 'bad' : '' }, fmt(Math.abs(a.left))), h('span', null, `من ${fmt(a.perDay)}`)),
-        h('div', { class: 'ba-tile' }, h('small', null, 'باقي للشهر'), h('b', null, fmt(Math.max(0, a.monthLeft))), h('span', null, `لـ ${daysText(L.daysLeft)}`))),
-      a.cashLimited && sumLeft > a.monthLeft + 1
-        ? h('p', { class: 'result-line warn' }, `المصاري اللي معك (${fmt(Math.max(0, a.monthLeft))}) أقل من مجموع الباقي بالفئات (${fmt(sumLeft)}). يعني مش كل الأرقام تحت متوفرة فعلاً.${L.special ? '' : ' رتّب باقي الشهر من «الخطة» مشان تصير على اللي معك.'}`)
+        h('div', { class: 'ba-tile' }, h('small', null, G.remaining < 0 ? 'صرفت زيادة' : 'باقي للصرف هالشهر'), h('b', { class: G.remaining < 0 ? 'bad' : '' }, fmt(Math.abs(G.remaining))), h('span', null, `من ${fmt(G.forExpenses)}`)),
+        h('div', { class: 'ba-tile' }, h('small', null, 'يعني باليوم'), h('b', null, fmt(G.perDay)), h('span', null, `لـ ${daysText(L.daysLeft)}`))),
+      sumLeft > Math.max(0, G.remaining) + 1
+        ? h('p', { class: 'result-line warn' }, `مجموع الباقي بالفئات (${fmt(sumLeft)}) أكتر من الباقي للصرف (${fmt(Math.max(0, G.remaining))}). يعني الفئات أكتر من مصاري الشهر: غطّيها من «ميزانية الشهر».`)
         : null,
       daily.length ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'المصاريف اليومية'), h('div', { class: 'rows sheet-rows' }, daily.map(leftRow))) : null,
       fixed.length ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الثابتة (فواتير واشتراكات)'), h('div', { class: 'rows sheet-rows' }, fixed.map(leftRow))) : null,

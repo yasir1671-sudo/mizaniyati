@@ -87,9 +87,19 @@ export function overrideFrom(R, allocs = null) {
   return out;
 }
 
-// بدها ترتيب؟ المصاري اللي معك أقل من ميزانية باقي الشهر الأصلية
+// أول شهر بلّش فيه بالتطبيق بالنص (مش من أول الشهر)
+export function startedMidMonth(state, key) {
+  if (!state.createdAt) return false;
+  const d = new Date(state.createdAt);
+  const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return k === key && d.getDate() > 1;
+}
+
+// بدها ترتيب؟ بس إذا بلّشت بنص الشهر والمصاري اللي معك أقل من ميزانية باقي الشهر الأصلية.
+// بالشهر العادي النقص بيتغطّى من «ناقصك؟» (الصندوق، الادخار، أو فئة)
 export function needsMonthPlan(state, today) {
   if (monthOverride(state, today.slice(0, 7))) return false;
+  if (!startedMidMonth(state, today.slice(0, 7))) return false;
   const R = restOfMonth(state, today, { base: 'original' });
   return R.need > 0.5 && R.shortage > 0.5;
 }

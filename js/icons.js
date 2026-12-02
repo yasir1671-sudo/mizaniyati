@@ -18,6 +18,7 @@ export const ICONS = {
   external: 'M13.5 4.5h6v6M19.5 4.5l-8 8M17 13.5v6h-12.5v-12.5h6',
   toTop: 'M6 4.5h12M12 9v10.5M7.5 13.5 12 9l4.5 4.5',
   sort: 'M7.5 19.5v-15M4.5 7.5l3-3 3 3M16.5 4.5v15M13.5 16.5l3 3 3-3',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   sliders: 'M4 7h8M16 7h4M4 17h3M11 17h9M14 5v4M9 15v4',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5z',
   eyeOff: 'M3.5 3.5l17 17M10.4 5.7A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a15.6 15.6 0 0 1-2.9 3.6M6.7 7.2C4 8.9 2.5 12 2.5 12S6 18.5 12 18.5a8.8 8.8 0 0 0 4.3-1.1M10 10.1a2.75 2.75 0 0 0 3.9 3.9',
@@ -111,7 +112,7 @@ export const ICONS = {
 };
 
 // أيقونات بخط أعرض (متل النقاط)
-const BOLD = new Set(['more']);
+const BOLD = new Set(['more', 'grip']);
 
 export function icon(name, size = 22, { stroke } = {}) {
   const svg = document.createElementNS(SVG_NS, 'svg');

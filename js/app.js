@@ -11,6 +11,8 @@ import { renderBills, billsActions } from './views/bills.js';
 import { renderMonthMap, calendarActions } from './views/calendar.js';
 import { renderMoneyHub, renderDebts, renderZakat, moneyActions } from './views/money.js';
 import { renderSettings, renderCategories, categoriesActions } from './views/settings.js';
+import { renderFund, fundActions } from './views/fund.js';
+import { checkMonthStart } from './monthstart.js';
 import { openAddSheet } from './keypad.js';
 import { openOnboarding } from './onboarding.js';
 
@@ -26,6 +28,7 @@ const ROUTES = {
   'plan/year': { tab: 'plan', parent: 'plan', title: 'السنة الجاية', render: renderPlanYear, actions: planActions.year },
   'plan/items': { tab: 'plan', parent: 'plan', title: 'المشتريات والالتزامات', render: renderPlanItems, actions: planActions.items },
   'plan/goals': { tab: 'plan', parent: 'plan', title: 'الأهداف والادخار', render: renderPlanGoals, actions: planActions.goals },
+  'plan/fund': { tab: 'plan', parent: 'plan', title: 'صندوق الادخار', render: renderFund, actions: fundActions },
   money: { tab: 'money', render: renderMoneyHub },
   'money/debts': { tab: 'money', parent: 'money', title: 'الديون', render: renderDebts, actions: moneyActions.debts },
   'money/zakat': { tab: 'money', parent: 'money', title: 'الزكاة', render: renderZakat },
@@ -171,7 +174,7 @@ window.addEventListener('appinstalled', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   const day = new Date().toDateString();
-  if (day !== lastDay) { lastDay = day; render(); }
+  if (day !== lastDay) { lastDay = day; render(); setTimeout(() => checkMonthStart(open), 500); }
   refreshRates().catch(() => {});
 });
 
@@ -181,4 +184,5 @@ routeStack = ROUTES[current].parent ? [ROUTES[current].parent, current] : [curre
 render({ dir: 'tab-in', scroll: 0 });
 setTimeout(() => refreshRates().catch(() => {}), 1500);
 if (!store.state.settings.onboarded) setTimeout(() => openOnboarding(), 400);
+else setTimeout(() => checkMonthStart(open), 700);
 registerSW();

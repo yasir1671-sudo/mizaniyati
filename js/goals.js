@@ -1,5 +1,6 @@
 // الأهداف: الفائض بآخر كل شهر بيروح للهدف (بعد مبلغ لأول الشهر)، والديون المربوطة بتنحسب مضمونة
-import { h, icon, fill, openSheet, confirmSheet, toast, field, iconPicker, haptic, selectButton, dateButton } from './ui.js';
+import { h, icon, fill, openSheet, confirmSheet, toast, field, iconPicker, haptic, dateButton, segmented } from './ui.js';
+import { fundFree, fundEntry, snapshot, restore } from './fund.js';
 import { badge, GOAL_ICON_CHOICES, tintHex } from './icons.js';
 import { store, uid } from './store.js';
 import { CURRENCIES, fmt, parseAmount, toUSD, fromUSD, roundTo } from './money.js';
@@ -166,96 +167,45 @@ export function goalExplain(x, G) {
   return out;
 }
 
-/* ---------- إضافة للهدف (مع نقل المصاري لمحفظة ادخار) ---------- */
+/* ---------- إضافة للهدف: من مصاريك (بتنحجز بالصندوق) أو من الحر بالصندوق ---------- */
 export function openDepositForm(goal, { amount = null, onDone = null } = {}) {
   const st = store.state;
-  const bal = accountBalances(st);
-  const spendable = st.accounts.filter((a) => !a.savings);
-  const usdFirst = (a) => (a.currency === 'USD' ? 0 : 1);
-  const from = [...spendable].sort((a, b) => usdFirst(a) - usdFirst(b) || (bal.get(b.id) || 0) - (bal.get(a.id) || 0))[0];
-  const d = { value: amount ? String(amount) : '', move: Boolean(from), fromId: from?.id || '' };
+  const free = fundFree(st);
+  const spend = Math.max(0, cashMonth(st, todayISO()).spendable);
+  const d = { value: amount ? String(amount) : '', from: 'spend' };
   openSheet(`إضافة لـ «${goal.name}»`, (body, close) => {
-    let err = null;
-    let hint = null;
+    const err = h('p', { class: 'form-error', role: 'alert' });
     function render() {
-      const s = store.state;
-      const acc = s.accounts.find((a) => a.id === d.fromId);
-      err = h('p', { class: 'form-error', role: 'alert' });
-      hint = h('span', { class: 'field-hint' });
       fill(body, [
         h('div', { class: 'amount-wrap' },
           h('span', { class: 'amount-cur' }, '$'),
-          h('input', { class: 'amount-input', type: 'text', inputmode: 'decimal', value: d.value, placeholder: '0', 'data-autofocus': !amount, 'aria-label': 'المبلغ بالدولار', oninput: (e) => { d.value = e.target.value; refreshHint(); } })),
+          h('input', { class: 'amount-input', type: 'text', inputmode: 'decimal', value: d.value, placeholder: '0', 'data-autofocus': !amount, 'aria-label': 'المبلغ بالدولار', oninput: (e) => { d.value = e.target.value; } })),
         h('p', { class: 'hint' }, `جمعت لهلّق ${fmt(goal.saved || 0)} من ${fmt(goal.target)}.`),
-        spendable.length ? h('div', { class: 'sheet-rows rows' },
-          switchRow('انقلها لمحفظة ادخار', 'مشان ما تنحسب بمصروفك وتنصرف بالغلط. إذا ما عندك محفظة ادخار بنعملها.', d.move, (v) => { d.move = v; render(); })) : null,
-        d.move ? field('من محفظة', selectButton({ value: d.fromId, options: accountOpts().filter((o) => spendable.some((a) => a.id === o.value)), title: 'المحفظة', onChange: (v) => { d.fromId = v; render(); } }), null) : null,
-        d.move && acc ? hint : null,
+        free >= 0.5 ? segmented([{ value: 'spend', label: 'من مصاريك' }, { value: 'free', label: `من الحر بالصندوق (${fmt(free)})` }], d.from, (v) => { d.from = v; render(); }, 'من وين') : null,
+        h('p', { class: 'field-hint' }, d.from === 'spend'
+          ? `المصاري بتضل بمحفظتك، بس بتنحجز للهدف بصندوق الادخار. معك للصرف ${fmt(spend)}.`
+          : 'بتنتقل من الحر بالصندوق لهالهدف.'),
         err,
         h('button', { class: 'btn gold block', type: 'button', onclick: save }, icon('target', 18), 'أضف للهدف'),
       ]);
-      refreshHint();
-    }
-    function refreshHint() {
-      const s = store.state;
-      const acc = s.accounts.find((a) => a.id === d.fromId);
-      if (!hint || !acc) return;
-      const n = parseAmount(d.value);
-      const target = savingsWallet(s, acc.currency);
-      const inCur = n > 0 ? fromUSD(s, n, acc.currency) : NaN;
-      const where = target ? `لمحفظة «${target.name}»` : `لمحفظة ادخار جديدة بـ ${CURRENCIES[acc.currency].name}`;
-      hint.textContent = Number.isFinite(inCur) && n > 0 ? `رح ينتقل ${fmt(roundTo(inCur, CURRENCIES[acc.currency].decimals), acc.currency)} من «${acc.name}» ${where}.` : `بتنتقل ${where}.`;
     }
     function save() {
-      const s = store.state;
-      const n = parseAmount(d.value);
+      const n = Math.round((parseAmount(d.value) || 0) * 100) / 100;
       if (!(n > 0)) { err.textContent = 'اكتب المبلغ.'; return; }
-      const acc = d.move ? s.accounts.find((a) => a.id === d.fromId) : null;
-      let txId = null;
-      let newAccId = null;
-      if (acc) {
-        const inCur = roundTo(fromUSD(s, n, acc.currency), CURRENCIES[acc.currency].decimals);
-        if (!Number.isFinite(inCur)) { err.textContent = `حدد سعر ${CURRENCIES[acc.currency].name} أول.`; return; }
-        txId = uid('tx');
-        store.update((x) => {
-          let to = savingsWallet(x, acc.currency);
-          if (!to) {
-            to = { id: uid('acc'), name: `ادخار ${CURRENCIES[acc.currency].name}`, currency: acc.currency, opening: 0, savings: true };
-            x.accounts.push(to);
-            newAccId = to.id;
-          }
-          x.transactions.push({
-            id: txId, type: 'transfer', date: todayISO(), accountId: acc.id, toAccountId: to.id, amount: inCur, toAmount: inCur,
-            usd: n, note: `لهدف «${goal.name}»`, goalId: goal.id, createdAt: Date.now(),
-          });
-          const g = x.goals.find((k) => k.id === goal.id);
-          if (g) g.saved = Math.round(((Number(g.saved) || 0) + n) * 100) / 100;
-        });
-      } else {
-        store.update((x) => {
-          const g = x.goals.find((k) => k.id === goal.id);
-          if (g) g.saved = Math.round(((Number(g.saved) || 0) + n) * 100) / 100;
-        });
-      }
+      const max = d.from === 'free' ? free : spend;
+      if (n > max + 0.005) { err.textContent = d.from === 'free' ? `الحر بالصندوق ${fmt(free)} بس.` : `معك للصرف ${fmt(spend)} بس.`; return; }
+      let snap = null;
+      store.update((s) => {
+        snap = snapshot(s, ['fund', 'goals']);
+        fundEntry(s, { kind: d.from === 'free' ? 'alloc' : 'goalIn', usd: n, goalId: goal.id });
+      });
       onDone?.();
       close();
       haptic('success');
-      toast(`انضاف ${fmt(n)} لـ «${goal.name}»`, {
-        action: 'تراجع', duration: 6000,
-        onAction: () => store.update((x) => {
-          const g = x.goals.find((k) => k.id === goal.id);
-          if (g) g.saved = Math.max(0, Math.round(((Number(g.saved) || 0) - n) * 100) / 100);
-          if (txId) x.transactions = x.transactions.filter((t) => t.id !== txId);
-          if (newAccId && !x.transactions.some((t) => t.accountId === newAccId || t.toAccountId === newAccId)) x.accounts = x.accounts.filter((a) => a.id !== newAccId);
-        }),
-      });
+      toast(`انضاف ${fmt(n)} لـ «${goal.name}»`, { action: 'تراجع', duration: 6000, onAction: () => store.update((s) => restore(s, snap)) });
     }
     render();
   });
-}
-
-function savingsWallet(s, currency) {
-  return s.accounts.find((a) => a.savings && a.currency === currency) || null;
 }
 
 /* ---------- المبلغ اللي بيضل لأول الشهر ---------- */
