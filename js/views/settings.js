@@ -1,5 +1,5 @@
 // الإعدادات والفئات
-import { h, icon, toast, field, confirmSheet, haptic, selectButton } from '../ui.js';
+import { h, icon, toast, field, confirmSheet, haptic, selectButton, segmented } from '../ui.js';
 import { badge } from '../icons.js';
 import { store, APP_VERSION } from '../store.js';
 import { CURRENCIES, fmt } from '../money.js';
@@ -7,7 +7,9 @@ import { relTime } from '../dates.js';
 import { group, navRow } from '../components.js';
 import { openCategoryForm, switchRow, accountOpts, openReorderSheet } from '../forms.js';
 import { exportBackup, pickBackupFile } from '../backup.js';
-import { openAiSetup } from '../receipt.js';
+import { openAiSetup, modelLabel } from '../receipt.js';
+import { fundMode } from '../fund.js';
+import { setFundMode } from './fund.js';
 import { openOnboarding } from '../onboarding.js';
 import { toggleHideAmounts, requirePin, openPinSheet } from '../pin.js';
 
@@ -53,15 +55,21 @@ export function renderSettings({ open }) {
       h('p', { class: 'row-note' }, 'إذا كتبت العملة مع المبلغ، متل «200 تركي مواصلات»، بتنسجل على محفظة هالعملة. وفيك تحكي بمايك الكيبورد بدل ما تكتب.'),
     ]),
 
-    group('قراءة الفواتير', [
+    group('جيميناي', [
       navRow({
-        iconName: 'camera', tint: 'coral',
-        title: st.settings.ai?.key ? 'جيميناي شغّال' : 'شغّل قراءة الفواتير',
+        iconName: 'sparkle', tint: 'violet',
+        title: st.settings.ai?.key ? 'جيميناي شغّال' : 'شغّل جيميناي',
         sub: st.settings.ai?.key
-          ? `بتصوّر الفاتورة وبتنقرا أغراضها لحالها (${st.settings.ai.model || 'Gemini'}). اضغط لتغيّر المفتاح أو تشيله.`
+          ? `${(st.settings.ai.choice || 'auto') === 'auto' ? 'تلقائي: الأقوى المتاح' : 'نموذج ثابت'} (${modelLabel(st.settings.ai.model) || 'Gemini'}). اضغط لتغيّر النموذج أو المفتاح.`
           : 'بتصوّر الفاتورة، وجيميناي بيقرأ كل غرض وسعره وفئته. بدها مفتاح مجاني من جوجل.',
         onclick: () => openAiSetup(),
       }),
+    ]),
+
+    group('صندوق الادخار', [
+      h('div', { class: 'row-block' },
+        segmented([{ value: 'single', label: 'صندوق واحد مقسوم' }, { value: 'separate', label: 'كل هدف لحاله' }], fundMode(st), (v) => setFundMode(v), 'طريقة العرض'),
+        h('p', { class: 'field-hint' }, 'صندوق واحد: رقم واحد بيجمع كل ادخارك وجوّاه الأهداف. كل هدف لحاله: كل هدف إله صندوقه.')),
     ]),
 
     group('النسخة الاحتياطية', [

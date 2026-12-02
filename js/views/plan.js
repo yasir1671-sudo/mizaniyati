@@ -1,20 +1,26 @@
 // الخطة: لوحة فيها الشهر والسنة والمشتريات والأهداف، وكل وحدة إلها صفحتها
-import { h, icon, fill, openSheet, confirmSheet, toast, haptic } from '../ui.js';
+import { h, icon, fill, openSheet, confirmSheet, toast, haptic, segmented, amountBox, sortable } from '../ui.js';
 import { badge } from '../icons.js';
 import { store, catLabel, catIcon, catTint, AUTO_BUDGET_WEIGHTS, AUTO_BUDGET_SHARE } from '../store.js';
-import { CURRENCIES, fmt, parseAmount, toUSD } from '../money.js';
-import { currentMonth, monthLabel, SHORT_MONTHS, todayISO, daysText, countText } from '../dates.js';
-import { plan, expectedIncome, budgetTotals, budgetFor, monthOverride } from '../calc.js';
+import { fmt, parseAmount, toUSD } from '../money.js';
+import { currentMonth, monthLabel, SHORT_MONTHS, todayISO, daysText, countText, addMonths } from '../dates.js';
+import { plan, expectedIncome, budgetTotals, budgetFor, monthOverride, monthStats } from '../calc.js';
 import { buildPlan, goalsSummary, emergencySuggestion, scheduleText, statusClass } from '../planner.js';
-import { group, bar, emptyState, cashCard } from '../components.js';
+import { group, bar, emptyState } from '../components.js';
 import { requirePin } from '../pin.js';
-import { openSourceForm, openItemForm, openConfirmForm, openReorderSheet, INCOME_KINDS } from '../forms.js';
+import { openSourceForm, openItemForm, openConfirmForm, openCategoryForm, openReorderSheet, INCOME_KINDS } from '../forms.js';
 import { openGoalForm, openDepositForm, movableSurplus, surplusGoal } from '../goals.js';
 import { openWhatIf } from '../whatif.js';
 import { monthBudgetBanner, openMonthBudgetSheet } from '../monthsheet.js';
 import { purchaseSuggestions } from '../advisor.js';
 import { suggestionCard } from '../suggest.js';
-import { monthMap } from '../month.js';
+import { monthMap, startedMidMonth, flexSpent } from '../month.js';
+import { recurringStatus } from '../income.js';
+import { monthGlance, rolloverPending } from '../monthplan.js';
+import { fundFree, fundStatus, snapshot, restore } from '../fund.js';
+import { openCoverSheet } from '../cover.js';
+import { openMonthStart } from '../monthstart.js';
+import { openSalarySheet } from '../salary.js';
 
 function line(label, value, cls = '') {
   return h('div', { class: `row ${cls}`.trim() },
@@ -40,22 +46,28 @@ export function renderPlanHub({ open }) {
   const st = store.state;
   const key = currentMonth();
   const P = buildPlan(st);
-  const r0 = P.rows[0];
-  const p = plan(st, key);
+  const G = monthGlance(st, key);
+  const F = fundStatus(st, key);
 
   // الشهر
+  let monthSub = 'حط دخلك وميزانية كل فئة';
+  if (G.available > 0.5) monthSub = G.gap > 0.5 ? `الفئات أكتر من المصاري بـ ${fmt(G.gap)}` : G.gap < -0.5 ? `بيبقى بلا تخصيص ${fmt(-G.gap)}` : 'الفئات قد المصاري بالضبط';
   const monthCard = h('section', { class: 'group' },
-    hubHead('plan', 'mint', 'ميزانية الشهر', p.income > 0
-      ? (r0.free < 0 ? `خطتك أكبر من دخلك بـ ${fmt(-r0.free)}` : `بيبقى بلا تخصيص ${fmt(r0.free)}`)
-      : 'حط دخلك وميزانية كل فئة', () => open('plan/month')),
-    p.income > 0 ? h('div', { class: 'duo' },
-      h('div', null, h('small', null, 'الدخل المتوقع'), h('b', null, fmt(p.income))),
-      h('div', null, h('small', null, 'الادخار'), h('b', null, fmt(p.savings)))) : null);
+    hubHead('plan', 'mint', 'ميزانية الشهر', monthSub, () => open('plan/month')),
+    G.available > 0.5 ? h('div', { class: 'duo' },
+      h('div', null, h('small', null, 'المتوفر هالشهر'), h('b', null, fmt(G.available))),
+      h('div', null, h('small', null, 'للمصاريف'), h('b', null, fmt(G.forExpenses)))) : null);
+
+  // صندوق الادخار
+  const fundCard = h('section', { class: 'group' },
+    hubHead('coins', 'mint', 'صندوق الادخار', F.total > 0.5
+      ? (F.goals.length ? `فيه ${fmt(F.total)}: حر ${fmt(F.free)}، ولأهداف ${fmt(F.goalsTotal)}` : `فيه ${fmt(F.total)}`)
+      : 'ادخارك والباقي من كل شهر، وقدّيش لكل هدف', () => open('plan/fund')));
 
   // السنة
   const maxBal = Math.max(1, ...P.rows.map((r) => Math.abs(r.balance)));
   const yearCard = h('section', { class: 'group' },
-    hubHead('trend', 'blue', 'السنة الجاية', P.totals.income > 0 ? `آخر السنة بيبقى معك ${fmt(P.endBalance)} فائض` : 'شوف 12 شهر قدامك', () => open('plan/year')),
+    hubHead('trend', 'blue', 'السنة الجاية', P.totals.income > 0 ? (P.endBalance < 0 ? `آخر السنة ناقصك ${fmt(-P.endBalance)}` : `آخر السنة بيبقى معك ${fmt(P.endBalance)} فائض`) : 'شوف 12 شهر قدامك', () => open('plan/year')),
     P.totals.income > 0 ? h('div', { class: 'mini-timeline', 'aria-hidden': 'true' },
       P.rows.map((r) => h('i', { class: r.balance < 0 ? 'neg' : '', style: { height: `${Math.max(6, (Math.abs(r.balance) / maxBal) * 100)}%` } }))) : null,
     P.totals.income > 0 ? h('div', { class: 'trend-labels', style: { gridTemplateColumns: 'repeat(12, 1fr)', padding: '4px 16px 12px', fontSize: '10px' }, 'aria-hidden': 'true' },
@@ -75,12 +87,12 @@ export function renderPlanHub({ open }) {
       h('span', { class: 'row-end' }, h('span', { class: 'amount' }, fmt(it.amount, it.currency)))))) : null);
 
   // الأهداف
-  const G = goalsSummary(st);
+  const GS = goalsSummary(st);
   const goalsCard = h('section', { class: 'group' },
     hubHead('target', 'gold', 'الأهداف والادخار', st.goals.length
-      ? (G.gap > 0.5 ? `ادخارك ناقص ${fmt(G.gap)} بالشهر لتوصل لأهدافك` : `ماشي تمام، وبيبقى ${fmt(G.invest)} للاستثمار`)
+      ? (GS.gap > 0.5 ? `ادخارك ناقص ${fmt(GS.gap)} بالشهر لتوصل لأهدافك` : `ماشي تمام، وبيبقى ${fmt(GS.invest)} للاستثمار`)
       : 'صندوق طوارئ، سيارة، عمرة… حط هدف وموعده', () => open('plan/goals')),
-    G.list.length ? h('div', { class: 'rows' }, G.list.slice(0, 2).map(({ g }) => h('div', { class: 'row' },
+    GS.list.length ? h('div', { class: 'rows' }, GS.list.slice(0, 2).map(({ g }) => h('div', { class: 'row' },
       badge(g.icon, 'gold', 36),
       h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, g.name), bar((g.saved || 0) / (g.target || 1), 'gold')),
       h('span', { class: 'row-end' }, h('span', { class: 'amount' }, `${Math.round(((g.saved || 0) / (g.target || 1)) * 100)}%`))))) : null);
@@ -103,7 +115,7 @@ export function renderPlanHub({ open }) {
   return [
     h('header', { class: 'page-head' }, h('div', null, h('h1', null, 'خطتك'), h('p', { class: 'muted' }, 'ميزانية الشهر، والسنة الجاية، والمشتريات، والأهداف.'))),
     monthBudgetBanner(st),
-    monthCard, mapCard, billsCard, yearCard, itemsCard, goalsCard,
+    monthCard, fundCard, mapCard, billsCard, yearCard, itemsCard, goalsCard,
     h('section', { class: 'group' }, hubHead('bulb', 'amber', 'شو لو؟', 'جرّب مصروف كبير قبل ما تعمله: مصروف اليوم قبل وبعد، وشو لازم ينقص، وشو بيتأخر', () => openWhatIf())),
   ];
 }
@@ -165,75 +177,337 @@ async function cancelEdit(refreshPage) {
   refreshPage();
 }
 
-export function renderPlanMonth({ refresh: refreshPage }) {
+export function renderPlanMonth({ refresh: refreshPage, open }) {
   const st = store.state;
   const key = currentMonth();
-  const summary = h('section', { class: 'group' });
-  const refresh = () => fill(summary, summaryContent(previewState(), key));
-  refresh();
-  return [
-    h('p', { class: 'section-note' }, `${monthLabel(key)}. الدخل والميزانية بيتكرروا كل شهر.`),
-    monthBudgetBanner(st),
-    cashCard(st, key),
-    !edit && !monthOverride(st, key) ? h('div', { class: 'section-actions' },
-      h('button', { class: 'btn secondary small', type: 'button', onclick: () => openMonthBudgetSheet() }, icon('sparkle', 16), 'ميزانية لباقي الشهر بس')) : null,
-    summary,
-    incomeGroup(st, key),
-    savingsGroup(st, key, refresh),
-    budgetGroup(st, refresh, refreshPage),
-    edit
-      ? h('div', { class: 'edit-bar' },
+  if (edit) {
+    // تعديل كل الفئات سوا: مسودة لحتى «حفظ»
+    const summary = h('section', { class: 'group' });
+    const refresh = () => fill(summary, glanceContent(previewState(), key));
+    refresh();
+    return [
+      h('p', { class: 'section-note' }, 'عم تعدّل ميزانية كل الفئات سوا. ما بينحفظ شي لحتى تضغط «حفظ».'),
+      summary,
+      budgetGroup(st, refresh, refreshPage),
+      h('div', { class: 'edit-bar' },
         h('button', { class: 'btn', type: 'button', onclick: () => saveEdit(refreshPage) }, icon('check', 18), 'حفظ التعديلات'),
-        h('button', { class: 'btn secondary', type: 'button', onclick: () => cancelEdit(refreshPage) }, 'إلغاء'))
-      : null,
+        h('button', { class: 'btn secondary', type: 'button', onclick: () => cancelEdit(refreshPage) }, 'إلغاء')),
+    ];
+  }
+  const G = monthGlance(st, key);
+  return [
+    monthBudgetBanner(st),
+    startedMidMonth(st, key) && !monthOverride(st, key) ? h('div', { class: 'section-actions' },
+      h('button', { class: 'btn secondary small', type: 'button', onclick: () => openMonthBudgetSheet() }, icon('sparkle', 16), 'ميزانية لباقي الشهر بس')) : null,
+    h('section', { class: 'group glance-card' }, glanceContent(st, key, G)),
+    gapBanner(st, G),
+    incomeCard(st, G, open),
+    savingsCard(st, G, open),
+    billsCard(st, G, open),
+    categoriesCard(st, G, refreshPage),
   ];
 }
 
-function summaryContent(st, key) {
-  // حساب الشهر «على الورق» (حسب الدخل المتوقع). الواقع الفعلي ببطاقة «مصاري الشهر الفعلية»
-  const p = plan(st, key);
-  const r0 = buildPlan(st).rows[0];
-  const sumKind = (kinds) => r0.entries.filter((e) => kinds.includes(e.kind)).reduce((s, e) => s + e.usd, 0);
-  const planned = sumKind(['commitment', 'want', 'bought']);
-  const dIn = sumKind(['debtIn']);
-  const dOut = sumKind(['debtOut']);
-  const free = p.income + dIn - p.savings - p.fixed - p.flex - planned - dOut;
-  const missing = expectedIncome(st, key).missing;
-  const rows = [
-    line('الدخل المتوقع', fmt(p.income)),
-    dIn > 0.005 ? line('ديون راجعة إلك', fmt(dIn, 'USD', { sign: true })) : null,
-    line('ناقص الادخار', fmt(-p.savings)),
-    line('ناقص المصاريف الثابتة', fmt(-p.fixed)),
-    line('ناقص ميزانية المصروف اليومي', fmt(-p.flex)),
-    planned > 0.005 ? line('ناقص التزامات ومشتريات الخطة', fmt(-planned)) : null,
-    dOut > 0.005 ? line('ناقص ديون لازم تسدّها', fmt(-dOut)) : null,
-    line(free < 0 ? 'ناقصك' : 'بيبقى بلا تخصيص', fmt(Math.abs(free)), `total ${free < 0 ? 'bad' : ''}`),
+/* ---------- شهرك بلمحة ---------- */
+export function glanceContent(st, key, G = monthGlance(st, key)) {
+  const parts = [];
+  if (G.opening > 0.005) parts.push(`رصيد بداية ${fmt(G.opening)}`);
+  if (G.income.total > 0.005) parts.push(G.income.coming > 0.5 && G.income.received > 0.5 ? `دخل ${fmt(G.income.total)} (وصل ${fmt(G.income.received)})` : `دخل ${fmt(G.income.total)}`);
+  if (G.debtIn > 0.5) parts.push(`ديون راجعة ${fmt(G.debtIn)}`);
+  if (G.fromFund > 0.5) parts.push(`من الصندوق ${fmt(G.fromFund)}`);
+  const other = G.commits + G.debtOut + G.toFund;
+  const seg = (v, cls) => (v > 0.005 ? h('i', { class: cls, style: { flexGrow: String(v) } }) : null);
+  const line2 = (sw, label, value, cls = '') => h('div', { class: `row gl-row ${cls}`.trim() },
+    h('i', { class: `sw ${sw}`.trim(), 'aria-hidden': 'true' }),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label)),
+    h('span', { class: 'row-end' }, h('span', { class: 'amount' }, value)));
+  return [
+    h('div', { class: 'group-head' }, h('h2', null, 'شهرك بلمحة'), h('span', { class: 'muted small-note' }, monthLabel(key))),
+    h('div', { class: 'glance' },
+      h('div', { class: 'gl-top' }, h('span', null, 'المتوفر هالشهر'), h('b', { class: 'amount income' }, fmt(G.available))),
+      parts.length ? h('p', { class: 'gl-sub' }, parts.join(' + ')) : h('p', { class: 'gl-sub' }, 'ضيف دخلك مشان ينحسب الشهر'),
+      h('div', { class: 'gl-bar', 'aria-hidden': 'true' },
+        seg(Math.max(0, G.forExpenses), 'g-spend'), seg(G.savings, 'g-save'), seg(G.bills.total, 'g-bills'), seg(other, 'g-other'))),
+    h('div', { class: 'rows' },
+      G.savings > 0.005 ? line2('g-save', 'ادخار', fmt(-G.savings)) : null,
+      G.bills.total > 0.005 ? line2('g-bills', 'فواتير واشتراكات', fmt(-G.bills.total)) : null,
+      G.commits + G.debtOut > 0.5 ? line2('g-other', 'التزامات وديون ومشتريات', fmt(-(G.commits + G.debtOut))) : null,
+      G.toFund > 0.5 ? line2('g-other', 'حطيت زيادة بالصندوق', fmt(-G.toFund)) : null,
+      line2('g-spend', 'للمصاريف', fmt(G.forExpenses), `total ${G.forExpenses < 0 ? 'bad' : ''}`),
+      h('div', { class: 'row gl-row sub' }, h('i', { class: 'sw' }), h('span', { class: 'row-main' }, h('span', { class: 'row-sub' }, 'موزّع على الفئات')), h('span', { class: 'row-end' }, h('span', { class: 'row-sub' }, fmt(G.catsTotal))))),
   ];
-  if (missing.length) rows.push(h('p', { class: 'row-note bad' }, `في دخل بـ ${missing.map((c) => CURRENCIES[c].name).join(' و')} ما انحسب لأن ما في سعر صرف.`));
-  if (free < 0) rows.push(h('p', { class: 'row-note bad' }, 'خطتك أكبر من دخلك. خفّف الادخار أو ميزانية فئة، أو أجّل شي من المشتريات.'));
-  else if (free > 0 && p.income > 0) rows.push(h('p', { class: 'row-note' }, 'هالمبلغ بيتراكم وبتنشترى منه أغراض قائمة المشتريات بالشهور الجاية.'));
-  return [h('div', { class: 'group-head' }, h('h2', null, 'الخطة على الورق')), h('div', { class: 'rows' }, rows)];
 }
 
-function incomeGroup(st, key) {
-  const rows = st.incomeSources.map((s) => {
+function gapBanner(st, G) {
+  if (G.gap > 0.5) {
+    const free = fundFree(st);
+    return h('div', { class: 'banner col bad-banner' },
+      h('div', { class: 'banner-row' }, h('span', { class: 'banner-ic' }, icon('alert', 22)),
+        h('p', null, h('b', null, `الفئات أكتر من المصاري بـ ${fmt(G.gap)}`))),
+      h('div', { class: 'banner-actions chips' },
+        free >= 1 ? h('button', { class: 'chip', type: 'button', onclick: () => openCoverSheet({ pick: 'fund' }) }, `من الصندوق (${fmt(free)} حر)`) : null,
+        G.savings >= 1 ? h('button', { class: 'chip', type: 'button', onclick: () => openCoverSheet({ pick: 'savings' }) }, `ادخار ${fmt(Math.max(0, G.savings - G.gap))} بدل ${fmt(G.savings)}`) : null,
+        h('button', { class: 'chip', type: 'button', onclick: () => openCoverSheet({ pick: 'category' }) }, 'خفّف فئة')));
+  }
+  if (G.gap < -0.5 && G.available > 0.5) {
+    return h('p', { class: 'section-note' }, `بيبقى ${fmt(-G.gap)} بلا تخصيص. هالمبلغ بيتجمّع للمشتريات والأهداف، أو بيطلع لك ببداية الشهر الجاي.`);
+  }
+  return null;
+}
+
+/* ---------- الدخل ---------- */
+function incomeCard(st, G, open) {
+  const key = G.key;
+  const prev = monthLabel(addMonths(key, -1), { year: false });
+  const rows = [];
+  const pending = rolloverPending(st);
+  const rec = st.settings.rollover?.[key];
+  if (pending && pending.leftover >= 1) {
+    rows.push(h('div', { class: 'row' }, badge('flag', 'teal', 40),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'رصيد بداية'), h('span', { class: 'row-sub wrap' }, `بقي معك ${fmt(pending.leftover)} من ${prev}، لسّا ما وزّعتهم`)),
+      h('button', { class: 'btn gold small', type: 'button', onclick: () => openMonthStart({ open }) }, 'وزّعهم')));
+  } else if ((rec && !rec.empty) || G.opening > 0.005) {
+    rows.push(h('div', { class: 'row' }, badge('flag', 'teal', 40),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'رصيد بداية'), h('span', { class: 'row-sub' }, `بقي من ${prev}`)),
+      h('span', { class: 'row-end' }, h('span', { class: 'amount' }, fmt(G.opening))),
+      h('button', { class: 'icon-btn ghost', type: 'button', 'aria-label': 'عدّل رصيد البداية', onclick: () => (rec && !rec.empty ? openMonthStart({ open, edit: true }) : openOpeningEdit(key)) }, icon('edit', 17))));
+  }
+  const list = G.income.status?.list || [];
+  let linked = 0;
+  for (const S of list) {
+    const s = S.source;
     const k = INCOME_KINDS[s.kind] || INCOME_KINDS.other;
-    const usd = toUSD(st, s.amount, s.currency);
-    const when = s.schedule === 'monthly' ? 'كل شهر' : `مرة وحدة، ${monthLabel(s.month)}`;
-    const inactive = s.schedule === 'once' && s.month !== key;
-    return h('button', { class: 'row', type: 'button', onclick: () => openSourceForm(s) },
-      badge(k.icon, k.tint || 'mint', 40),
-      h('span', { class: 'row-main' },
-        h('span', { class: 'row-title' }, s.name),
-        h('span', { class: 'row-sub' }, inactive ? `${when}، مو هالشهر` : when)),
+    linked += S.receivedUSD;
+    const expected = S.parts.reduce((x, p) => x + p.usd, 0);
+    const days = S.parts.map((p) => p.day);
+    let sub;
+    if (S.remainingUSD < 0.5) sub = S.receivedUSD > 0.5 ? (S.receivedUSD < expected - 0.5 ? `وصل ${fmt(S.receivedUSD)}، وما عاد ننتظر شي` : 'وصل كله') : 'ما عاد ننتظر شي هالشهر';
+    else if (S.receivedUSD > 0.5) sub = `وصل ${fmt(S.receivedUSD)}، باقي ${fmt(S.remainingUSD)}`;
+    else sub = `متوقع ${days.join(' و')} الشهر، لسّا ما وصل شي`;
+    rows.push(h('div', { class: 'row' },
+      h('button', { class: 'row-tap', type: 'button', onclick: () => openSourceForm(s) },
+        badge(k.icon, k.tint || 'mint', 40),
+        h('span', { class: 'row-main' },
+          h('span', { class: 'row-title' }, s.name),
+          h('span', { class: 'row-sub wrap' }, sub),
+          expected > 0 ? bar(S.receivedUSD / expected) : null)),
       h('span', { class: 'row-end' },
         h('span', { class: 'amount income' }, fmt(s.amount, s.currency)),
-        s.currency !== 'USD' ? h('span', { class: 'row-sub' }, Number.isFinite(usd) ? `≈ ${fmt(usd)}` : 'ما في سعر') : null));
-  });
-  if (!rows.length) rows.push(h('p', { class: 'row-note' }, 'ضيف راتبك، ودخل الأسهم بمعدل متحفّظ.'));
+        S.remainingUSD >= 0.5 ? h('button', { class: 'btn secondary small xs', type: 'button', onclick: () => openSalarySheet(s) }, 'وصل') : h('span', { class: 'row-sub' }, icon('check', 14)))));
+  }
+  const other = G.income.received - linked;
+  if (other > 0.5) rows.push(line('دخل تاني هالشهر', fmt(other)));
+  if (!list.length) rows.push(h('p', { class: 'row-note' }, 'ضيف راتبك، ودخل الأسهم بمعدل متحفّظ.'));
   rows.push(h('div', { class: 'row-actions' },
     h('button', { class: 'btn secondary small', type: 'button', onclick: () => openSourceForm() }, icon('plus', 18), 'مصدر دخل')));
-  return group('مصادر الدخل', rows);
+  return group('الدخل', rows);
+}
+
+// رصيد بداية يدوي (لما ما في توزيع لهالشهر)
+function openOpeningEdit(key) {
+  const cur = Number(store.state.settings.openings?.[key]) || 0;
+  let value = cur ? String(cur) : '';
+  openSheet('رصيد بداية الشهر', (body, close) => {
+    const box = amountBox({ value, label: 'رصيد البداية بالدولار', autofocus: true, onInput: (v) => { value = v; } });
+    fill(body, [
+      h('p', { class: 'hint' }, 'المصاري اللي كانت معك أول الشهر وخلّيتها للصرف. بتنضاف لمصاري الشهر.'),
+      h('div', { class: 'amt-big' }, box.el),
+      h('button', { class: 'btn block', type: 'button', onclick: () => {
+        const n = Math.max(0, parseAmount(value) || 0);
+        const before = cur;
+        store.update((s) => { s.settings.openings = { ...(s.settings.openings || {}), [key]: n }; });
+        close();
+        toast('انحفظ رصيد البداية', { action: 'تراجع', onAction: () => store.update((s) => { s.settings.openings = { ...(s.settings.openings || {}), [key]: before }; }) });
+      } }, icon('check', 18), 'حفظ'),
+    ]);
+  });
+}
+
+/* ---------- الادخار: إله قلم لحاله ---------- */
+function savingsCard(st, G, open) {
+  const F = fundStatus(st, G.key);
+  let sub;
+  if (G.savings <= 0.005) sub = 'ما في ادخار هالشهر';
+  else if (G.saved >= G.savings - 0.5) sub = 'انحط بالصندوق';
+  else if (G.saved > 0.5) sub = `انحط ${fmt(G.saved)} بالصندوق، باقي ${fmt(G.savings - G.saved)}`;
+  else sub = 'بينحط بالصندوق لما يوصل الراتب';
+  return group('الادخار', [
+    h('div', { class: 'row' },
+      badge('coins', 'mint', 40),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بشيل هالشهر'), h('span', { class: 'row-sub wrap' }, sub)),
+      h('span', { class: 'row-end' }, h('span', { class: 'amount big' }, fmt(G.savings))),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'عدّل الادخار', onclick: () => openSavingsEdit(G.key) }, icon('edit', 17))),
+    h('button', { class: 'row', type: 'button', onclick: () => open('plan/fund') },
+      h('span', { class: 'badge-gap' }),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'صندوق الادخار'), h('span', { class: 'row-sub' }, F.goals.length ? `فيه هلّق (${fmt(F.free)} منهم حر)` : 'فيه هلّق')),
+      h('span', { class: 'row-end' }, h('span', { class: 'amount income' }, fmt(F.total))),
+      h('span', { class: 'chev' }, icon('chevL', 18))),
+  ]);
+}
+
+export function openSavingsEdit(key = currentMonth()) {
+  const st = store.state;
+  const always = Number(st.settings.savingsTarget) || 0;
+  const thisMonth = st.settings.monthSavings?.[key];
+  const d = { value: String(thisMonth != null ? Number(thisMonth) || 0 : always), scope: thisMonth != null ? 'month' : 'always' };
+  const income = monthGlance(st, key).income.total || expectedIncome(st, key).usd;
+  openSheet('الادخار', (body, close) => {
+    const box = amountBox({ value: d.value, label: 'الادخار بالدولار', autofocus: true, onInput: (v) => { d.value = v; } });
+    function render() {
+      fill(body, [
+        h('div', { class: 'amt-big' }, box.el),
+        income > 0 ? h('div', { class: 'chips-line' },
+          h('span', { class: 'row-sub' }, 'اقتراح:'),
+          [10, 20, 30].map((pct) => {
+            const v = Math.round((income * pct) / 100);
+            return h('button', { class: 'chip', type: 'button', onclick: () => { haptic('select'); d.value = String(v); box.input.value = String(v); } }, `${pct}% يعني ${fmt(v)}`);
+          })) : null,
+        segmented([{ value: 'always', label: 'كل شهر' }, { value: 'month', label: `${monthLabel(key, { year: false })} بس` }], d.scope, (v) => { d.scope = v; render(); }, 'لإيمتى'),
+        h('p', { class: 'field-hint' }, d.scope === 'always' ? 'بيصير هو الادخار كل شهر.' : `لهالشهر بس، وأول الشهر الجاي بيرجع ${fmt(always)}.`),
+        h('button', { class: 'btn block', type: 'button', onclick: save }, icon('check', 18), 'حفظ'),
+      ]);
+    }
+    function save() {
+      const n = Math.max(0, Math.round((parseAmount(d.value) || 0) * 100) / 100);
+      let snap = null;
+      store.update((s) => {
+        snap = snapshot(s, ['settings']);
+        const ms = { ...(s.settings.monthSavings || {}) };
+        if (d.scope === 'always') { s.settings.savingsTarget = n; delete ms[key]; } else ms[key] = n;
+        s.settings.monthSavings = ms;
+      });
+      close();
+      haptic('success');
+      toast(`الادخار صار ${fmt(n)}${d.scope === 'month' ? ' لهالشهر' : ''}`, { action: 'تراجع', onAction: () => store.update((s) => restore(s, snap)) });
+    }
+    render();
+  });
+}
+
+/* ---------- الفواتير ---------- */
+function billsCard(st, G, open) {
+  const recs = new Map(recurringStatus(st, todayISO()).map((x) => [x.r.id, x]));
+  const rows = [];
+  for (const x of G.bills.cats) {
+    if (x.recs.length) {
+      for (const { r, usd } of x.recs) {
+        const S = recs.get(r.id);
+        rows.push(h('button', { class: 'row', type: 'button', onclick: () => open('plan/bills') },
+          badge(r.icon || catIcon(x.c), r.tint || catTint(x.c), 40),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.name), h('span', { class: 'row-sub' }, `${S?.dueDay || r.day} الشهر${S?.paid ? '، اندفع' : ''}`)),
+          h('span', { class: 'row-end' }, h('span', { class: `amount ${S?.paid ? 'muted' : ''}`.trim() }, fmt(usd)))));
+      }
+      if (x.budget > x.recUSD + 0.5) rows.push(h('button', { class: 'row', type: 'button', onclick: () => openCategoryBudget(x.c, G.key) }, h('span', { class: 'badge-gap' }), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `${catLabel(x.c)}: غير الاشتراكات`)), h('span', { class: 'row-end' }, h('span', { class: 'amount' }, fmt(x.budget - x.recUSD)))));
+    } else {
+      rows.push(h('button', { class: 'row', type: 'button', onclick: () => openCategoryBudget(x.c, G.key) },
+        badge(catIcon(x.c), catTint(x.c), 40),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, catLabel(x.c)), h('span', { class: 'row-sub' }, 'ثابت كل شهر')),
+        h('span', { class: 'row-end' }, h('span', { class: 'amount' }, fmt(x.usd)))));
+    }
+  }
+  if (!rows.length) rows.push(h('p', { class: 'row-note' }, 'ما في فواتير ثابتة. ضيف الاشتراكات (نت، موبايل…) وبيذكّرك قبلها بيوم.'));
+  return group('فواتير واشتراكات', rows, { action: h('button', { class: 'link-btn', type: 'button', onclick: () => open('plan/bills') }, G.bills.total > 0.005 ? `${fmt(G.bills.total)} بالشهر` : 'الاشتراكات', icon('chevL', 16)) });
+}
+
+/* ---------- ميزانية الفئات: اسحب لترتّب، وكبسة بتعدّل فئة لحالها ---------- */
+function categoriesCard(st, G, refreshPage) {
+  const key = G.key;
+  const over = monthOverride(st, key);
+  const flex = st.categories.filter((c) => c.type === 'expense' && !c.fixed);
+  const hasBudget = (c) => (Number(c.budget) || 0) > 0 || budgetFor(st, c, key) > 0;
+  const empty = flex.filter((c) => !hasBudget(c));
+  const shown = showEmptyCats ? flex : flex.filter(hasBudget);
+  const spentMap = flexSpent(st, key);
+  const list = h('div', { class: 'rows sort-list' }, shown.map((c) => {
+    const b = budgetFor(st, c, key);
+    const spent = spentMap.get(c.id) || 0;
+    const special = over && over[c.id] != null && Math.abs(b - (Number(c.budget) || 0)) > 0.5;
+    const ratio = b ? spent / b : 0;
+    const state = !b ? '' : ratio > 1 ? 'over' : ratio >= 0.85 ? 'warn' : '';
+    let sub;
+    if (!b) sub = spent > 0.005 ? `صرفت ${fmt(spent)}، بلا ميزانية` : 'بلا ميزانية';
+    else if (spent < 0.005) sub = 'ما صرفت شي';
+    else if (spent > b) sub = `صرفت ${fmt(spent)}، زيادة ${fmt(spent - b)}`;
+    else sub = `صرفت ${fmt(spent)}، باقي ${fmt(b - spent)}`;
+    return h('div', { class: 'row cat-row', 'data-id': c.id },
+      h('span', { class: 'drag-h', role: 'button', 'aria-label': `اسحب لترتيب ${catLabel(c)}` }, icon('grip', 18)),
+      h('button', { class: 'row-tap', type: 'button', onclick: () => openCategoryBudget(c, key) },
+        badge(catIcon(c), catTint(c), 38),
+        h('span', { class: 'row-main' },
+          h('span', { class: 'row-title' }, catLabel(c), c.essential ? h('span', { class: 'tag gray' }, 'أساسي') : null),
+          b ? bar(ratio, state) : null,
+          h('span', { class: `row-sub ${state === 'over' ? 'bad' : ''}`.trim() }, sub)),
+        h('span', { class: 'row-end' },
+          h('span', { class: `amount ${b ? '' : 'muted'}`.trim() }, b ? fmt(b) : '—'),
+          special ? h('span', { class: 'row-sub gold-text' }, `الأصلية ${fmt(c.budget)}`) : null)));
+  }));
+  sortable(list, { onDrop: (ids) => reorderCats(ids) });
+  const kids = [
+    h('p', { class: 'row-note slim' }, 'اسحب من ', icon('grip', 14), ' لترتّب، وكبسة على أي فئة بتعدّل مبلغها لحالها.'),
+    list,
+  ];
+  if (empty.length) {
+    kids.push(h('button', { class: 'row more-row', type: 'button', onclick: () => { showEmptyCats = !showEmptyCats; refreshPage(); } },
+      showEmptyCats ? 'خبّي الفئات اللي بلا ميزانية' : `${countText(empty.length, ['فئة وحدة', 'فئتين', 'فئات', 'فئة'])} بلا ميزانية`, icon(showEmptyCats ? 'chevU' : 'chevD', 16)));
+  }
+  return h('section', { class: 'group' },
+    h('div', { class: 'group-head' }, h('h2', null, 'ميزانية الفئات'),
+      h('button', { class: 'btn secondary small', type: 'button', onclick: () => startEdit(refreshPage) }, icon('edit', 15), 'عدّل الكل')),
+    kids);
+}
+
+// ترتيب جديد لمجموعة فئات: بياخدوا نفس الأماكن اللي كانوا فيها بالترتيب الجديد
+export function reorderCats(ids) {
+  store.update((s) => {
+    const idxs = ids.map((id) => s.categories.findIndex((c) => c.id === id)).filter((i) => i >= 0).sort((a, b) => a - b);
+    const items = ids.map((id) => s.categories.find((c) => c.id === id)).filter(Boolean);
+    idxs.forEach((gi, k) => { s.categories[gi] = items[k]; });
+  });
+}
+
+// تعديل ميزانية فئة لحالها: دايماً، أو لهالشهر بس
+export function openCategoryBudget(c, key = currentMonth()) {
+  const st = store.state;
+  const over = monthOverride(st, key);
+  const monthVal = budgetFor(st, c, key);
+  const spent = (c.fixed ? monthStats(st, key).byCat.get(c.id) : flexSpent(st, key).get(c.id)) || 0;
+  const d = { value: String(monthVal || ''), scope: over && over[c.id] != null && Math.abs(monthVal - (Number(c.budget) || 0)) > 0.5 ? 'month' : 'always' };
+  openSheet(catLabel(c), (body, close) => {
+    const box = amountBox({ value: d.value, label: `ميزانية ${catLabel(c)} بالدولار`, autofocus: true, onInput: (v) => { d.value = v; } });
+    function render() {
+      fill(body, [
+        h('p', { class: 'hint' }, spent > 0.005 ? `صرفت هالشهر ${fmt(spent)}.` : 'ما صرفت شي عليها هالشهر.'),
+        h('div', { class: 'amt-big' }, box.el),
+        segmented([{ value: 'always', label: 'كل شهر' }, { value: 'month', label: `${monthLabel(key, { year: false })} بس` }], d.scope, (v) => { d.scope = v; render(); }, 'لإيمتى'),
+        h('p', { class: 'field-hint' }, d.scope === 'always' ? 'بتصير هي ميزانيتها كل شهر.' : `لهالشهر بس، وأول الشهر الجاي بترجع ${fmt(c.budget || 0)}.`),
+        h('button', { class: 'btn block', type: 'button', onclick: save }, icon('check', 18), 'حفظ'),
+        h('button', { class: 'btn secondary block', type: 'button', onclick: () => { close(); setTimeout(() => openCategoryForm(c), 300); } }, icon('edit', 16), 'الاسم والأيقونة والنوع'),
+      ]);
+    }
+    function save() {
+      const n = Math.max(0, Math.round((parseAmount(d.value) || 0) * 100) / 100);
+      let snap = null;
+      store.update((s) => {
+        snap = snapshot(s, ['settings', 'categories']);
+        const cat = s.categories.find((x) => x.id === c.id);
+        if (!cat) return;
+        const o = s.settings.monthBudgets?.[key];
+        if (d.scope === 'always') {
+          cat.budget = n;
+          if (o && o[c.id] != null) s.settings.monthBudgets = { ...s.settings.monthBudgets, [key]: { ...o, [c.id]: n } };
+        } else {
+          const next = { ...(o || {}), _kind: o?._kind || 'cover', _cats: [...new Set([...(o?._cats || []), c.id])] };
+          for (const x of s.categories) if (x.type === 'expense' && next[x.id] == null) next[x.id] = budgetFor(s, x, key);
+          next[c.id] = n;
+          s.settings.monthBudgets = { ...(s.settings.monthBudgets || {}), [key]: next };
+        }
+      });
+      close();
+      haptic('success');
+      toast(`ميزانية ${catLabel(c)} صارت ${fmt(n)}${d.scope === 'month' ? ' لهالشهر' : ''}`, { action: 'تراجع', onAction: () => store.update((s) => restore(s, snap)) });
+    }
+    render();
+  });
 }
 
 function moneyInput(value, label, onCommit) {
@@ -242,33 +516,6 @@ function moneyInput(value, label, onCommit) {
     'aria-label': label, onchange: (e) => onCommit(parseAmount(e.target.value)),
   });
   return { input, wrap: h('span', { class: 'inline-money' }, '$', input) };
-}
-
-function savingsGroup(st, key, refresh) {
-  const p = plan(st, key);
-  const commit = (n) => {
-    edit.savings = n > 0 ? n : 0;
-    edit.changed = true;
-    refresh();
-  };
-  const savingsRow = (end) => h('div', { class: 'row' },
-    badge('coins', 'gold', 40),
-    h('span', { class: 'row-main' },
-      h('span', { class: 'row-title' }, 'بشيل كل شهر'),
-      h('span', { class: 'row-sub' }, 'شيله أول ما يوصل الدخل، قبل أي مصروف.')),
-    end);
-  if (!edit) return group('الادخار الشهري', [savingsRow(h('span', { class: 'row-end' }, h('span', { class: 'amount' }, fmt(Number(st.settings.savingsTarget) || 0))))]);
-  const { input, wrap } = moneyInput(edit.savings, 'مبلغ الادخار الشهري بالدولار', commit);
-  const rows = [savingsRow(wrap)];
-  if (p.income > 0) {
-    rows.push(h('div', { class: 'row chips-row' },
-      h('span', { class: 'row-sub' }, 'اقتراح:'),
-      [10, 20, 30].map((pct) => {
-        const v = Math.round((p.income * pct) / 100);
-        return h('button', { class: 'chip', type: 'button', onclick: () => { haptic('select'); input.value = String(v); commit(v); } }, `${pct}% يعني ${fmt(v)}`);
-      })));
-  }
-  return group('الادخار الشهري', rows);
 }
 
 // توزيع تلقائي: المتاح (الدخل ناقص الادخار وناقص الفئات اللي ما إلها نسبة) بيتوزّع بنسب مقترحة على المسودة
@@ -375,7 +622,7 @@ export function renderPlanYear() {
     line('مصاريف المعيشة', fmt(-P.totals.living)),
     line('الادخار', fmt(-P.totals.savings)),
     line('الالتزامات والمشتريات', fmt(-P.totals.spend)),
-    line('فائض حر آخر السنة', fmt(P.endBalance), `total ${P.endBalance < 0 ? 'bad' : ''}`),
+    line(P.endBalance < 0 ? 'ناقصك آخر السنة' : 'فائض حر آخر السنة', fmt(Math.abs(P.endBalance)), `total ${P.endBalance < 0 ? 'bad' : ''}`),
     P.cashMode
       ? h('p', { class: 'row-note' }, 'هالشهر محسوب على المصاري اللي معك فعلاً والجاي، والشهور الجاية على الدخل المتوقع.')
       : h('div', { class: 'row' },

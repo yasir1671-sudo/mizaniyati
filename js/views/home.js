@@ -24,6 +24,12 @@ import { itemWhen } from '../planner.js';
 import { categoryLeft, openCategoryLeft, leftRow } from '../catleft.js';
 import { learnNote } from '../parse.js';
 import { openReceiptScan } from '../receipt.js';
+import { monthGlance } from '../monthplan.js';
+import { fundStatus } from '../fund.js';
+import { cashMonth } from '../calc.js';
+import { openCoverSheet } from '../cover.js';
+import { monthStartBanner } from '../monthstart.js';
+import { openSalarySheet } from '../salary.js';
 
 let introPlayed = false;
 
@@ -36,15 +42,18 @@ export function renderHome({ open }) {
   const ms = monthStats(st, key);
   const P = buildPlan(st);
 
-  // الترتيب: مصروف اليوم، الإدخال، الاختصارات (سطر بينسحب)، المستحقات، الشهر، الميزانية…
+  const G = monthGlance(st, key, today);
+  // الترتيب: الدائرة (باقي للصرف)، الإدخال، الاختصارات (سطر بينسحب)، المستحقات، الشهر، الميزانية…
   return [
     greeting(st, open),
-    hero(a, open),
+    monthStartBanner(st, open),
+    hero(st, a, G, open),
+    gapSlim(G),
     quickAdd(),
     frequentChips(st),
     shortcuts(st, P, open),
     dueCard(st, key),
-    monthCard(ms, p, key, open),
+    monthCard(ms, G, key, open),
     planBanner(st),
     surplusCloseBanner(st),
     rateBanners(st),
@@ -106,8 +115,46 @@ function ring(fraction, over, animate) {
   return svg;
 }
 
-function hero(a, open) {
-  if (a.source === 'none') {
+// الفئات أكتر من مصاري الشهر: سطر صغير مع «غطّيها»
+function gapSlim(G) {
+  if (!(G.gap > 0.5) || G.available < 0.5) return null;
+  return h('div', { class: 'banner slim warn-banner' },
+    h('span', { class: 'banner-ic' }, icon('alert', 20)),
+    h('p', null, `الفئات أكتر من مصاري الشهر بـ ${fmt(G.gap)}.`),
+    h('button', { class: 'btn small', type: 'button', onclick: () => openCoverSheet() }, 'غطّيها'));
+}
+
+/* ---------- الدائرة المقسّمة: مصاري الشهر وين رايحة، وبالنص الباقي للصرف ---------- */
+function splitRing(segs, total, animate) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const r = 64;
+  const C = 2 * Math.PI * r;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 150 150');
+  svg.setAttribute('aria-hidden', 'true');
+  const id = `rg${Math.random().toString(36).slice(2, 7)}`;
+  let html = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4AD6A0"/><stop offset="1" stop-color="#1C98A6"/></linearGradient></defs>
+    <circle class="ring-track" cx="75" cy="75" r="${r}" fill="none" stroke-width="12"/>`;
+  let off = 0;
+  const gap = segs.filter((s) => s.v > 0.005).length > 1 ? 3 : 0;
+  for (const s of segs) {
+    if (!(s.v > 0.005) || !(total > 0)) continue;
+    const len = Math.max(0, (s.v / total) * C - gap);
+    html += `<circle class="ring-seg" cx="75" cy="75" r="${r}" fill="none" stroke="${s.grad ? `url(#${id})` : s.color}" stroke-width="12"
+      stroke-dasharray="${animate ? `0 ${C}` : `${len} ${C - len}`}" stroke-dashoffset="${-off}" data-len="${len}"/>`;
+    off += (s.v / total) * C;
+  }
+  svg.innerHTML = html;
+  if (animate) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      for (const c of svg.querySelectorAll('.ring-seg')) { const len = Number(c.dataset.len); c.setAttribute('stroke-dasharray', `${len} ${C - len}`); }
+    }));
+  }
+  return svg;
+}
+
+function hero(st, a, G, open) {
+  if (a.source === 'none' && G.available < 0.5) {
     return h('section', { class: 'hero-card' },
       h('div', { class: 'hero-empty' },
         badge('sparkle', 'mint', 56),
@@ -115,30 +162,42 @@ function hero(a, open) {
         h('p', null, 'دقيقة وحدة: دخلك، وقدّيش بدك تدّخر، وبنوزّع لك الميزانية. بعدها بيطلع لك هون قدّيش فيك تصرف كل يوم.'),
         h('button', { class: 'btn', type: 'button', onclick: () => openOnboarding() }, icon('sparkle', 18), 'يلا نبلّش')));
   }
-  const over = a.left < 0;
-  const fraction = a.perDay > 0 ? Math.max(0, Math.min(1, a.left / a.perDay)) : 0;
-  const value = fmt(Math.abs(a.left));
+  const over = G.remaining < 0;
+  const value = fmt(Math.abs(G.remaining));
   const animate = !introPlayed;
   introPlayed = true;
-  const stat = (name, tint, label, val) => h('div', { class: 'hero-stat' }, badge(name, tint, 34), h('div', null, h('small', null, label), h('b', null, val)));
-  // كبسة على الحلقة بتفرجيك قدّيش باقي لكل فئة (أكل، مواصلات…)
+  const other = G.commits + G.debtOut + G.toFund;
+  const segs = [
+    { key: 'spend', label: 'للصرف', v: Math.max(0, G.remaining), grad: true, cls: 'g-spend' },
+    { key: 'save', label: 'ادخار', v: G.savings, color: '#199E70', cls: 'g-save' },
+    { key: 'bills', label: 'فواتير', v: G.bills.total, color: '#3BB8C8', cls: 'g-bills' },
+    { key: 'other', label: 'التزامات وديون', v: other, color: '#A685EA', cls: 'g-other' },
+    { key: 'spent', label: 'انصرف', v: G.spentFlex, color: '#EC7A66', cls: 'g-spent' },
+  ];
+  const total = segs.reduce((s, x) => s + x.v, 0);
+  const F = fundStatus(st, G.key);
+  const cash = cashMonth(st, todayISO());
+  const legend = segs.filter((x) => x.v > 0.5 || x.key === 'spend' || x.key === 'spent');
+  // كبسة على الدائرة بتفرجيك قدّيش باقي لكل فئة (أكل، مواصلات…)
   return h('section', {
-    class: `hero-card tappable${over ? ' over' : ''}`, role: 'button', tabindex: '0', 'aria-label': 'مصروف اليوم: اضغط لتشوف الباقي لكل فئة',
-    onclick: () => { haptic('tap'); openCategoryLeft(open); },
+    class: `hero-card hero-b tappable${over ? ' over' : ''}`, role: 'button', tabindex: '0', 'aria-label': 'باقي للصرف هالشهر: اضغط لتشوف الباقي لكل فئة',
+    onclick: (e) => { if (e.target.closest('.hb-tile')) return; haptic('tap'); openCategoryLeft(open); },
     onkeydown: (e) => { if (e.key === 'Enter') openCategoryLeft(open); },
   },
   h('div', { class: 'ring-wrap' },
-    ring(fraction, over, animate),
+    splitRing(over ? [{ v: 1, color: '#E0485A' }] : segs, over ? 1 : total, animate),
     h('div', { class: 'ring-center' },
-      h('small', null, over ? 'تجاوزت اليوم' : 'باقي لك اليوم'),
+      h('small', null, over ? 'صرفت زيادة' : 'باقي للصرف'),
       h('strong', { class: value.length > 9 ? 'long' : '' }, value),
-      h('span', null, `من ${fmt(a.perDay)}`))),
-  h('div', { class: 'hero-stats' },
-    stat('arrowDown', 'coral', 'صرفت اليوم', fmt(a.todaySpent)),
-    stat('calendar', a.monthLeft < 0 ? 'coral' : 'teal', a.monthLeft < 0 ? 'تجاوزت الشهر' : 'باقي للشهر', fmt(Math.abs(a.monthLeft))),
-    stat('flag', 'gold', 'ضل بالشهر', daysText(a.daysLeft))),
+      h('span', null, over ? 'عن مصاري الشهر' : G.daysLeft > 0 ? `تقريباً ${fmt(G.perDay)} باليوم` : ''))),
+  h('div', { class: 'hb-legend' },
+    h('small', null, G.available > 0.5 ? `مصاري ${monthLabel(G.key, { year: false })} ${fmt(G.available)} رايحة على:` : `${monthLabel(G.key, { year: false })}:`),
+    legend.map((x) => h('div', { class: 'hb-line' }, h('i', { class: `sw ${x.cls}` }), h('span', null, x.label), h('b', null, fmt(x.key === 'spend' ? G.remaining : x.v))))),
+  h('div', { class: 'hb-tiles' },
+    h('div', { class: 'hb-tile' }, h('small', null, 'معك للصرف هلّق'), h('b', { class: cash.spendable < 0 ? 'bad' : '' }, fmt(cash.spendable))),
+    h('button', { class: 'hb-tile fund', type: 'button', onclick: () => { haptic('tap'); open('plan/fund'); } }, h('small', null, 'صندوق الادخار'), h('b', null, fmt(F.total)))),
   h('div', { class: 'hero-foot' },
-    h('span', null, a.cashLimited ? 'محسوب على المصاري اللي معك.' : 'مصروف اليوم لكل الفئات اليومية.'),
+    h('span', null, `ضل ${daysText(Math.max(0, G.daysLeft))} بالشهر`),
     h('b', null, 'الباقي لكل فئة', icon('chevL', 14))));
 }
 
@@ -251,10 +310,7 @@ function dueCard(st, key) {
       rows.push(swipeable(h('div', { class: 'row' },
         badge(k.icon, k.tint || 'mint', 40),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, title), h('span', { class: 'row-sub wrap' }, sub)),
-        h('button', {
-          class: 'btn small', type: 'button',
-          onclick: () => openAddSheet({ type: 'income', amount: Math.round(p.remaining * 100) / 100, accountId: accFor(s.currency)?.id, categoryId: SOURCE_CATEGORY[s.kind] || 'inc_other', note: s.name, sourceId: s.id }),
-        }, 'سجّل')), () => dismiss(id, s.name)));
+        h('button', { class: 'btn small', type: 'button', onclick: () => openSalarySheet(s) }, 'سجّل')), () => dismiss(id, s.name)));
     }
   }
 
@@ -325,6 +381,8 @@ function shortcuts(st, P, open) {
   return h('section', { class: 'shortcuts', role: 'list', 'aria-label': 'اختصارات' },
     sc('camera', 'coral', 'صوّر فاتورة', () => openReceiptScan()),
     sc('calendar', 'teal', 'خريطة الشهر', 'plan/calendar', Boolean(M.runOut)),
+    sc('coins', 'mint', 'الصندوق', 'plan/fund'),
+    sc('plan', 'sage', 'ميزانية الشهر', 'plan/month'),
     sc('bag', 'violet', 'المشتريات', 'plan/items'),
     sc('target', 'gold', 'الأهداف', 'plan/goals'),
     sc('chart', 'blue', 'التحليل', 'activity/reports'),
@@ -336,26 +394,28 @@ function shortcuts(st, P, open) {
 }
 
 /* ---------- الشهر ---------- */
-function monthCard(ms, p, key, open) {
-  const incRatio = p.income > 0 ? ms.income / p.income : 0;
-  const expRatio = p.total > 0 ? ms.expense / p.total : 0;
+function monthCard(ms, G, key, open) {
+  const budget = G.catsTotal + G.bills.total;
+  const expRatio = budget > 0 ? ms.expense / budget : 0;
   const expState = expRatio > 1 ? 'over' : expRatio >= 0.85 ? 'warn' : '';
+  const parts = [];
+  if (G.opening > 0.005) parts.push(`بداية ${fmt(G.opening)}`);
+  if (G.income.total > 0.005) parts.push(G.income.coming > 0.5 ? `دخل جاي ${fmt(G.income.total)}` : `دخل ${fmt(G.income.total)}`);
   return h('section', { class: 'group' },
     h('div', { class: 'group-head' },
       h('h2', null, monthLabel(key)),
       h('button', { class: 'link-btn', type: 'button', onclick: () => open('activity/reports') }, 'التحليل', icon('chevL', 16))),
     h('div', { class: 'duo' },
       h('div', null,
-        h('small', null, 'الدخل اللي وصل'),
-        h('b', { class: 'amount income' }, fmt(ms.income)),
-        p.income > 0 ? bar(incRatio) : null,
-        h('span', null, p.income > 0 ? `من ${fmt(p.income)} متوقع` : 'ما في دخل متوقع')),
+        h('small', null, 'المتوفر هالشهر'),
+        h('b', { class: 'amount income' }, fmt(G.available)),
+        G.income.total > 0 ? bar(G.income.received / G.income.total) : null,
+        h('span', null, parts.length ? parts.join(' + ') : 'ما في دخل متوقع')),
       h('div', null,
         h('small', null, 'المصروف'),
         h('b', { class: `amount ${expState === 'over' ? 'over' : ''}`.trim() }, fmt(ms.expense)),
-        p.total > 0 ? bar(expRatio, expState) : null,
-        h('span', null, p.total > 0 ? `من ميزانية ${fmt(p.total)}` : 'ما في ميزانية'))),
-    p.savings > 0 ? h('p', { class: 'row-note' }, `خطتك تشيل ${fmt(p.savings)} ادخار هالشهر.`) : null);
+        budget > 0 ? bar(expRatio, expState) : null,
+        h('span', null, budget > 0 ? `من ميزانية ${fmt(budget)}` : 'ما في ميزانية'))));
 }
 
 // الميزانية: قدّيش «باقي» لكل فئة (مش بس قدّيش صرفت)

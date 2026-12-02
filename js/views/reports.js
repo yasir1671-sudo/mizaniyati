@@ -11,6 +11,16 @@ let selected = null;
 let showTable = false;
 let month = null;
 
+// فتح التحليل على شهر معيّن (مثلاً من شاشة بداية الشهر)
+export function setReportsMonth(key) { month = key; selected = null; }
+
+// مصروف الشهر لحد يوم معيّن (مشان المقارنة تكون عادلة: أول 5 أيام مع أول 5 أيام)
+function expenseUntil(st, key, day) {
+  let v = 0;
+  for (const t of monthTx(st, key)) if (t.type === 'expense' && Number(t.date.slice(8, 10)) <= day) v += Number(t.usd) || 0;
+  return v;
+}
+
 export function renderReportsPage({ open }) {
   month ||= currentMonth();
   const st = store.state;
@@ -77,24 +87,37 @@ function statsGroup(st, month, ms) {
   if (month < cur) days = daysInMonth(y, m - 1);
   else if (month === cur) days = Number(todayISO().slice(8, 10));
 
+  // المقارنة مع الشهر الماضي لنفس اليوم (بالشهر الحالي)، وبالشهور اللي خلصت الشهر كله.
+  // بأول 3 أيام ما منقارن: الرقم بيكون مضلّل
   let change = null;
-  if (prev.expense > 0.005 && ms.expense > 0.005) {
-    const pct = Math.round(((ms.expense - prev.expense) / prev.expense) * 100);
-    change = pct === 0 ? `متل ${MONTHS[Number(prevKey.slice(5)) - 1]}` : `${pct > 0 ? 'أكتر' : 'أقل'} بـ ${Math.abs(pct)}% من ${MONTHS[Number(prevKey.slice(5)) - 1]}`;
+  const prevName = MONTHS[Number(prevKey.slice(5)) - 1];
+  const isCur = month === cur;
+  const prevComparable = isCur ? expenseUntil(st, prevKey, days) : prev.expense;
+  if (isCur && days < 4) change = 'المقارنة مع الشهر الماضي بتبيّن بعد كم يوم';
+  else if (prevComparable > 0.005 && ms.expense > 0.005) {
+    const pct = Math.round(((ms.expense - prevComparable) / prevComparable) * 100);
+    const when = isCur ? `أول ${daysText(days)} من ${prevName}` : prevName;
+    change = Math.abs(pct) < 3 ? `قريب من ${when}` : `${pct > 0 ? 'أكتر' : 'أقل'} بـ ${Math.abs(pct)}% من ${when}`;
   }
 
   const expenses = monthTx(st, month).filter((t) => t.type === 'expense');
   const biggest = expenses.reduce((best, t) => ((Number(t.usd) || 0) > (Number(best?.usd) || 0) ? t : best), null);
   const bigCat = biggest ? st.categories.find((c) => c.id === biggest.categoryId) : null;
-  const net = ms.income - ms.expense;
+  // الباقي من الشهر الماضي (رصيد البداية) بينحسب مع الدخل، مشان أول الشهر ما يطلع «صرفت أكتر من دخلك»
+  const opening = Number(st.settings.openings?.[month]) || 0;
+  const net = opening + ms.income - ms.expense;
 
-  if (!expenses.length && ms.income < 0.005) {
+  if (!expenses.length && ms.income < 0.005 && opening < 0.005) {
     return h('div', { class: 'empty' }, h('p', null, `ما في عمليات بـ ${monthLabel(month)} مشان نعمل تقرير.`));
   }
+  let netLabel;
+  if (net < 0) netLabel = opening > 0.005 ? 'صرفت أكتر من دخلك ورصيدك بـ' : 'صرفت أكتر من دخلك بـ';
+  else netLabel = isCur ? 'لسّا معك من مصاري الشهر' : 'وفّرت من دخلك';
   return group('أرقام الشهر', [
     line('المصروف', fmt(ms.expense), change),
-    line('الدخل', fmt(ms.income), null, 'income'),
-    line(net < 0 ? 'صرفت أكتر من دخلك بـ' : 'وفّرت من دخلك', fmt(Math.abs(net)), null, net < 0 ? 'over' : 'income'),
+    opening > 0.005 ? line('رصيد بداية', fmt(opening), `الباقي من ${prevName}`) : null,
+    line(isCur ? 'الدخل اللي وصل' : 'الدخل', fmt(ms.income), null, 'income'),
+    line(netLabel, fmt(Math.abs(net)), isCur && net >= 0 ? 'من رصيد البداية والدخل اللي وصل لهلّق' : null, net < 0 ? 'over' : 'income'),
     days > 0 ? line('معدل الصرف باليوم', fmt(ms.expense / days), `على ${daysText(days)}`) : null,
     biggest ? line('أكبر مصروف', fmt(biggest.usd), [catLabel(bigCat), bigCat?.private ? '' : biggest.note].filter(Boolean).join('، ')) : null,
   ]);
