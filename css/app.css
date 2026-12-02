@@ -1047,3 +1047,132 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ===== 2.4: المصاري وين؟ (الصندوق، بداية الشهر، ميزانية الشهر، الدائرة المقسّمة) ===== */
+.tag.mint { background: var(--accent-tint); color: var(--accent); }
+.tag.gray { background: var(--s3); color: var(--ink3); }
+.small-note { font-size: 12px; }
+.amount.big { font-size: 17px; }
+.amount.muted { color: var(--ink3); }
+.badge-gap { width: 40px; flex-shrink: 0; }
+.btn.xs { min-height: 30px; padding: 4px 11px; font-size: 12.5px; border-radius: 10px; }
+.row-note.slim { padding: 0 16px 6px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12.5px; }
+.row-note.slim .icon { color: var(--ink3); }
+.field-hint.center { text-align: center; display: block; margin-top: 8px; }
+.field-label.strong { color: var(--ink1); font-weight: 600; font-size: 15px; }
+.bad-banner { background: var(--bad-tint); border-color: rgba(240, 106, 106, 0.35); }
+.bad-banner .banner-ic { color: var(--bad); }
+.banner-actions.chips .chip { font-size: 13px; padding: 7px 12px; }
+
+/* ألوان التقسيم (الدائرة وشهرك بلمحة) */
+.sw { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; display: inline-block; }
+.g-spend { background: var(--grad); }
+.g-save { background: #199E70; }
+.g-bills { background: #3BB8C8; }
+.g-other { background: #A685EA; }
+.g-spent { background: #EC7A66; }
+
+/* شهرك بلمحة */
+.glance-card { background: radial-gradient(240px 160px at 90% 0%, rgba(61, 211, 154, 0.10), transparent 70%), var(--s1); }
+.glance { padding: 4px 16px 6px; }
+.gl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.gl-top span { font-size: 14px; color: var(--ink2); }
+.gl-top b { font-size: 26px; }
+.gl-sub { font-size: 12.5px; color: var(--ink2); text-align: end; }
+.gl-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; margin: 12px 0 4px; background: rgba(255, 255, 255, 0.05); }
+.gl-bar i { display: block; min-width: 3px; }
+.gl-row { min-height: 44px; padding-block: 8px; }
+.gl-row.sub { min-height: 38px; }
+.gl-row.total .row-title { font-weight: 700; }
+
+/* السحب والإفلات */
+.drag-h { display: grid; place-items: center; width: 28px; height: 40px; margin-inline-start: -6px; color: #4A4B57; touch-action: none; cursor: grab; flex-shrink: 0; }
+.drag-h:active { cursor: grabbing; color: var(--ink2); }
+.sorting > * { transition: transform 0.16s ease; }
+.sorting > .dragging { transition: none; position: relative; z-index: 3; background: var(--s3); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); border-radius: 12px; }
+.cat-row { gap: 8px; }
+.cat-row .row-tap { gap: 12px; }
+.reorder-list .row { gap: 10px; }
+
+/* خانة مبلغ صغيرة */
+.amt-box { display: inline-flex; align-items: center; gap: 4px; direction: ltr; color: var(--ink3); flex-shrink: 0; }
+.amt-box input { width: 74px; height: 42px; border-radius: 12px; border: 1px solid var(--line2); background: #0F1015; color: var(--ink1); text-align: center; font: inherit; font-size: 16px; padding: 0 6px; }
+.amt-box input:focus { outline: none; border-color: var(--accent-line); }
+.amt-big { display: flex; justify-content: center; margin: 6px 0 12px; }
+.amt-big .amt-box { font-size: 22px; }
+.amt-big .amt-box input { width: 170px; height: 58px; font-size: 26px; font-weight: 700; border-radius: 16px; }
+.chips-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
+
+/* خيارات (واحد من كذا) */
+.opt-list { display: grid; gap: 8px; margin-bottom: 4px; }
+.opt-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line2); background: var(--s2); text-align: start; color: inherit; cursor: pointer; }
+.opt-row.on { border: 1.5px solid rgba(61, 211, 154, 0.6); background: rgba(61, 211, 154, 0.08); }
+.opt-row b { font-weight: 600; font-size: 15px; display: block; }
+.opt-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #4A4B57; flex-shrink: 0; transition: border 0.15s ease; }
+.opt-row.on .opt-dot { border: 6px solid var(--accent); }
+.opt-row .link-btn { flex-shrink: 0; }
+
+/* بداية الشهر */
+.ms-label { display: block; color: var(--ink2); font-size: 13px; margin-bottom: 6px; }
+.ms-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.ms-tiles > div { padding: 10px; border-radius: 14px; background: var(--s2); min-width: 0; }
+.ms-tiles small { display: block; color: var(--ink2); font-size: 11.5px; }
+.ms-tiles b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-tiles b.income { color: var(--good); }
+.ms-hero { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; margin-bottom: 12px; background: linear-gradient(160deg, rgba(61, 211, 154, 0.12), var(--s2) 60%); border: 1px solid rgba(61, 211, 154, 0.30); }
+.ms-hero b { display: block; font-size: 16px; }
+.ms-hero span { display: block; color: var(--ink2); font-size: 13px; }
+.ms-row { min-height: 64px; }
+.ms-row .row-title { white-space: normal; }
+.ms-pick { display: block; margin: 4px 0 2px; }
+.ms-pick .select-btn { min-height: 36px; padding: 4px 10px; font-size: 13.5px; }
+.ms-sum { display: flex; align-items: center; gap: 8px; font-size: 13.5px; padding: 2px 4px 4px; }
+.ms-sum.ok { color: var(--good); }
+.ms-sum.warn { color: var(--warn); }
+.ms-link { display: flex; margin: 8px auto 0; }
+
+/* وصل الراتب */
+.sal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.sal-head b { display: block; font-size: 16px; }
+.sal-head span { display: block; color: var(--ink2); font-size: 13px; }
+.sal-conv { text-align: center; color: var(--ink2); font-size: 13.5px; margin: -4px 0 12px; min-height: 1px; }
+.sal-q { display: grid; gap: 8px; margin-bottom: 14px; }
+.sal-q:empty { display: none; }
+
+/* صفحة الصندوق */
+.fund-hero { margin: 12px 16px 0; padding: 20px 18px; border-radius: var(--r-xl); border: 1px solid rgba(25, 158, 112, 0.35); background: radial-gradient(260px 180px at 85% 0%, rgba(25, 158, 112, 0.22), transparent 70%), var(--s1); display: grid; gap: 4px; }
+.fund-hero small { color: var(--ink2); font-size: 13px; }
+.fund-hero strong { font-size: 40px; font-weight: 700; line-height: 1.15; color: var(--accent); font-variant-numeric: tabular-nums; }
+.fund-hero p { font-size: 13.5px; color: var(--ink2); }
+.fund-hero .fund-note { font-size: 12.5px; color: var(--ink3); }
+.fund-btns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.fund-btns .btn { min-height: 46px; padding: 8px; }
+
+/* الرئيسية: الدائرة المقسّمة */
+.hero-b { grid-template-columns: 140px minmax(0, 1fr); gap: 14px; }
+.hero-b .ring-wrap { width: 140px; height: 140px; }
+.hero-b .ring-seg { transition: stroke-dasharray 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hb-legend { display: grid; gap: 7px; min-width: 0; font-size: 13.5px; }
+.hb-legend small { color: var(--ink2); font-size: 12px; }
+.hb-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hb-line span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-line b { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.hb-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--line1); }
+.hb-tile { display: block; padding: 9px 11px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 0; text-align: start; color: inherit; min-width: 0; }
+.hb-tile small { display: block; color: var(--ink2); font-size: 11.5px; }
+.hb-tile b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hb-tile.fund { background: rgba(25, 158, 112, 0.12); cursor: pointer; }
+.hb-tile.fund b { color: var(--accent); }
+.hero-b .hero-foot { margin-top: 0; }
+@media (max-width: 360px) {
+  .hero-b { grid-template-columns: 118px minmax(0, 1fr); gap: 10px; }
+  .hero-b .ring-wrap { width: 118px; height: 118px; }
+  .hero-b .ring-center strong { font-size: 22px; }
+}
+
+/* تصليح: «فائض» ما عاد يطلع برا الإطار */
+.mr-top { min-width: 0; }
+.mr-top > .row-title { flex: 1; min-width: 0; }
+.mr-top > .amount { flex-shrink: 0; }
+.duo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
